@@ -1,37 +1,83 @@
 import hashlib
 import hmac
+import secrets
 from datetime import UTC, datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
-import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from loguru import logger as log
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.core.htmx import hx_toast_headers
 from app.core.settings import settings
 from app.models.user import ProcessedWebhook, Subscription, User
-from app.schemas.user import SubscriptionStatus
+from app.services.account import as_utc
 from app.services.dependencies import current_user
-from app.services.subscription import handle_paddle_webhook
+from app.services.subscription import (
+    SubscriptionWebhook,
+    handle_paddle_webhook,
+    paddle_request,
+    plan_from_price_id,
+    plan_price_ids,
+    secret_value,
+)
 
 user_router = APIRouter()
 
-headers = {
-    "Authorization": f"Bearer {settings.PADDLE_API_KEY}",
-    "Content-Type": "application/json",
-    "Accept": "application/json",
-}
 
-PLAN_PRICE_IDS: dict[str, str] = {
-    "solo": settings.PADDLE_PRICE_ID_SOLO,
-    "studio": settings.PADDLE_PRICE_ID_STUDIO,
-}
-PLAN_ORDER: dict[str, int] = {"trial": 0, "solo": 1, "studio": 2}
+async def billing_user(
+    request: Request,
+    response: Response,
+    user: Annotated[User, Depends(current_user)],
+) -> User:
+    if user is None:
+        raise HTTPException(401, "Authentication required")
+    token = request.scope.get("session", {}).get("csrf_token", "")
+    supplied = request.headers.get("x-csrf-token", "")
+    origin = request.headers.get("origin")
+    same_origin = True
+    if origin:
+        try:
+            parsed = urlsplit(origin)
+            same_origin = (parsed.scheme, parsed.netloc) == (
+                request.url.scheme,
+                request.url.netloc,
+            )
+        except ValueError:
+            same_origin = False
+    if (
+        not token
+        or not supplied
+        or not secrets.compare_digest(supplied.encode(), token.encode())
+        or not same_origin
+        or request.headers.get("sec-fetch-site") == "cross-site"
+    ):
+        raise HTTPException(
+            403, "Security check failed. Reload your account before retrying."
+        )
+    response.headers["Cache-Control"] = "private, no-store"
+    return user
+
+
+BillingUser = Annotated[User, Depends(billing_user)]
+Database = Annotated[AsyncSession, Depends(get_db)]
+
+
+class ChangePlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    plan: Literal["solo", "studio"]
+
+
+class ResumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on_resume: Literal[
+        "continue_existing_billing_period", "start_new_billing_period"
+    ] = "continue_existing_billing_period"
 
 
 class ChangePlanPreviewResponse(BaseModel):
@@ -39,13 +85,6 @@ class ChangePlanPreviewResponse(BaseModel):
     action: Literal["charge", "credit"]
     amount_display: str
     currency_code: str
-
-
-CURRENCY_SYMBOLS = {"USD": "$", "GBP": "£", "EUR": "€"}
-
-
-class ChangePlanRequest(BaseModel):
-    plan: Literal["solo", "studio"]
 
 
 class Webhook(BaseModel):
@@ -58,387 +97,330 @@ class Webhook(BaseModel):
 
 def verify_signature(sig_header: str, raw_body: bytes) -> bool:
     try:
-        # 1. Parse header safely
-        parts = dict(item.split("=") for item in sig_header.split(";"))
-        timestamp = parts.get("ts")
-        paddle_signature = parts.get("h1")
-
-        if not timestamp or not paddle_signature:
+        parts = dict(item.split("=", 1) for item in sig_header.split(";"))
+        timestamp, signature = parts["ts"], parts["h1"]
+        # Bound replays even if a signed notification has not been processed yet.
+        if abs(datetime.now(UTC).timestamp() - int(timestamp)) > 300:
             return False
-
-        # 2. Reconstruct the payload exactly using raw bytes
-        # Paddle expects: timestamp + ":" + raw_request_body_bytes
-        payload = timestamp.encode("utf-8") + b":" + raw_body
-        secret_key = settings.PADDLE_WEBHOOK_SECRET.encode("utf-8")
-        # 3. Compute and securely compare hashes
-        our_signature = hmac.new(
-            secret_key, msg=payload, digestmod=hashlib.sha256
+        payload = timestamp.encode() + b":" + raw_body
+        expected = hmac.new(
+            secret_value(settings.PADDLE_WEBHOOK_SECRET).encode(),
+            payload,
+            hashlib.sha256,
         ).hexdigest()
-        return hmac.compare_digest(paddle_signature, our_signature)
-
-    except Exception:
+        return hmac.compare_digest(signature, expected)
+    except (KeyError, TypeError, ValueError):
         return False
 
 
 @user_router.post("/webhook/paddle")
 async def process_webhook(
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Database,
     paddle_signature: Annotated[str | None, Header()] = None,
 ):
-    if not settings.PADDLE_WEBHOOK_SECRET:
-        raise HTTPException(status_code=500, detail="Webhook secret not configured")
-    if not paddle_signature:
-        raise HTTPException(status_code=401, detail="Missing signature header")
+    secret = secret_value(settings.PADDLE_WEBHOOK_SECRET)
+    if not secret or secret.endswith("_default"):
+        raise HTTPException(503, "Webhook not configured")
     raw_body = await request.body()
-    if not verify_signature(paddle_signature, raw_body):
-        raise HTTPException(status_code=401, detail="Invalid signature")
-
-    webhook_data = Webhook.model_validate_json(raw_body)
+    if not paddle_signature or not verify_signature(paddle_signature, raw_body):
+        raise HTTPException(401, "Invalid signature")
     try:
-        query = select(ProcessedWebhook).where(
-            ProcessedWebhook.event_id == webhook_data.event_id
-        )
-        result = await db.execute(query)
-        already_processed = result.scalar_one_or_none()
-        if already_processed:
-            log.info(
-                f"Duplicate webhook detected. Event {webhook_data.event_id} already processed. Skipping."
+        webhook = Webhook.model_validate_json(raw_body)
+    except ValueError as exc:
+        raise HTTPException(400, "Invalid webhook payload") from exc
+    try:
+        already_processed = await db.scalar(
+            select(ProcessedWebhook).where(
+                ProcessedWebhook.event_id == webhook.event_id
             )
-            return {"status": "skipped", "message": "Duplicate event"}
-        new_guard = ProcessedWebhook(
-            event_id=webhook_data.event_id, event_type=webhook_data.event_type
         )
-        db.add(new_guard)
-        await handle_paddle_webhook(webhook_data.event_type, webhook_data.data, db)
+        if already_processed:
+            return {"status": "skipped", "message": "Duplicate event"}
+        # Claim and flush first; subscription changes and this guard commit atomically.
+        db.add(
+            ProcessedWebhook(event_id=webhook.event_id, event_type=webhook.event_type)
+        )
+        await db.flush()
+        await handle_paddle_webhook(webhook.event_type, webhook.data, db)
         await db.commit()
-        return JSONResponse({"ok": True}, status_code=200)
-    except Exception as e:
+        return JSONResponse({"ok": True})
+    except Exception as exc:
         await db.rollback()
-        log.exception(f"Webhook processing crashed for event {webhook_data.event_id}")
-        raise HTTPException(status_code=400, detail=f"Invalid payload schema: {e}")
+        log.warning("Paddle webhook processing failed ({})", type(exc).__name__)
+        raise HTTPException(503, "Webhook processing failed; retry later") from exc
+
+
+async def _get_subscription_or_404(user: User, db: AsyncSession) -> Subscription:
+    subscription = await db.scalar(
+        select(Subscription).where(Subscription.user_id == user.id).with_for_update()
+    )
+    if not subscription or not subscription.subscription_id:
+        raise HTTPException(404, "Paddle subscription not found")
+    return subscription
+
+
+def _plan_from_price_id(price_id: str | None) -> str:
+    return plan_from_price_id(price_id)
+
+
+def _price_for_plan(plan: str) -> str:
+    price = plan_price_ids()[plan]
+    if not price or price.endswith("_default"):
+        raise HTTPException(503, "This plan is not configured. Please contact support.")
+    return price
+
+
+async def _save_provider_state(
+    db: AsyncSession,
+    subscription: Subscription,
+    data: dict,
+    *,
+    expected_status: str | None = None,
+    cancellation: bool = False,
+):
+    try:
+        parsed = SubscriptionWebhook.from_payload(data)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            502, "Invalid billing response. Refresh your account before retrying."
+        ) from exc
+    if (
+        parsed.subscription_id != subscription.subscription_id
+        or parsed.status not in {"active", "trialing", "paused", "past_due", "canceled"}
+        or (
+            parsed.customer_id and parsed.customer_id != subscription.paddle_customer_id
+        )
+        or (expected_status and parsed.status != expected_status)
+        or (cancellation and not parsed.cancel_at)
+    ):
+        raise HTTPException(
+            502, "Unexpected billing response. Refresh your account before retrying."
+        )
+    subscription.status = "trial" if parsed.status == "trialing" else parsed.status
+    subscription.price_id = parsed.price_id or subscription.price_id
+    subscription.plan_interval = parsed.plan_interval or subscription.plan_interval
+    subscription.current_period_start = (
+        parsed.current_period_start or subscription.current_period_start
+    )
+    subscription.current_period_end = (
+        parsed.current_period_end or subscription.current_period_end
+    )
+    if parsed.scheduled_change_present:
+        subscription.cancel_at = parsed.cancel_at
+    subscription.canceled_at = parsed.canceled_at or subscription.canceled_at
+    subscription.updated_at = datetime.now(UTC)
+    try:
+        await db.commit()
+    except SQLAlchemyError as exc:
+        await db.rollback()
+        log.warning("Provider accepted billing action but local persistence failed")
+        raise HTTPException(
+            503,
+            "Paddle accepted the change; account sync is pending. Refresh before retrying.",
+        ) from exc
+
+
+@user_router.post("/billing/checkout")
+async def handle_billing_checkout(
+    payload: ChangePlanRequest, request: Request, user: BillingUser, db: Database
+):
+    subscription = await db.scalar(
+        select(Subscription).where(Subscription.user_id == user.id).with_for_update()
+    )
+    if subscription and not (
+        subscription.status == "canceled"
+        or (subscription.status == "trial" and not subscription.subscription_id)
+    ):
+        raise HTTPException(
+            409, "An existing subscription must be managed, not purchased again."
+        )
+    price = _price_for_plan(payload.plan)
+    pending = request.session.get("billing_checkout", {})
+    now = datetime.now(UTC).timestamp()
+    if (
+        pending.get("user_id") == str(user.id)
+        and pending.get("price") == price
+        and now - pending.get("created_at", 0) < 1800
+    ):
+        return {"transaction_id": pending["transaction_id"]}
+    # Bind ownership and the price server-side; the browser only receives a transaction ID.
+    body = {
+        "items": [{"price_id": price, "quantity": 1}],
+        "collection_mode": "automatic",
+        "custom_data": {"user_id": str(user.id), "plan": payload.plan},
+    }
+    if subscription and subscription.paddle_customer_id:
+        body["customer_id"] = subscription.paddle_customer_id
+    data = await paddle_request("POST", "/transactions", body)
+    transaction_id = data.get("id")
+    if not isinstance(transaction_id, str) or not transaction_id.startswith("txn_"):
+        raise HTTPException(
+            502, "Invalid checkout response. Please refresh before retrying."
+        )
+    request.session["billing_checkout"] = {
+        "user_id": str(user.id),
+        "price": price,
+        "transaction_id": transaction_id,
+        "created_at": now,
+    }
+    return {"transaction_id": transaction_id}
 
 
 @user_router.post("/billing/pause")
-async def handle_billing_pause(
-    request: Request,
-    user: Annotated[User, Depends(current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-):
-    sub_query = select(Subscription).where(Subscription.user_id == user.id)
-    query_result = await db.execute(sub_query)
-    subscription = query_result.scalar_one_or_none()
-    if not subscription:
-        raise HTTPException(404, "Subscription not found")
-    if subscription.status != SubscriptionStatus.ACTIVE.value:
-        raise HTTPException(400, "Only an active subscription can be paused")
-    now = datetime.now(UTC)
-    if subscription.cancel_at and subscription.cancel_at > now:
+async def handle_billing_pause(user: BillingUser, db: Database):
+    subscription = await _get_subscription_or_404(user, db)
+    if subscription.status != "active" or subscription.cancel_at:
         raise HTTPException(
-            400,
-            "This subscription has a cancellation scheduled — undo the "
-            "cancellation before pausing",
+            409,
+            "Only an active subscription without a pending cancellation can be paused.",
         )
-    SUBSCRIPTION_ID = subscription.subscription_id
-    url = f"{settings.PADDLE_BASE_URL}/subscriptions/{SUBSCRIPTION_ID}/pause"
-
-    headers = {
-        "Authorization": f"Bearer {settings.PADDLE_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    payload = {
-        "effective_from": "immediately"  # "next_billing_period"
-    }
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(url, headers=headers, json=payload)
-
-            # Raise an exception for HTTP errors (4xx or 5xx)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as e:
-        log.error(
-            f"Paddle returned an error pausing subscription for user {user.id}: {e.response.text}"
-        )
-        raise HTTPException(
-            status_code=502, detail="Failed to pause subscription with Paddle"
-        )
-    except Exception as e:
-        log.error(f"Unexpected error pausing subscription for user {user.id}: {e}")
-        raise HTTPException(status_code=500, detail="Unexpected error")
-
-    subscription.status = SubscriptionStatus.PAUSED.value
-    await db.commit()
-
-    return {"message": "Subscription paused successfully"}
+    data = await paddle_request(
+        "POST",
+        f"/subscriptions/{subscription.subscription_id}/pause",
+        {"effective_from": "immediately"},
+    )
+    await _save_provider_state(db, subscription, data, expected_status="paused")
+    return {"message": "Subscription paused."}
 
 
 @user_router.post("/billing/resume")
 async def handle_billing_resume(
-    request: Request,
-    user: Annotated[User, Depends(current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    user: BillingUser, db: Database, payload: ResumeRequest | None = None
 ):
-    sub_query = select(Subscription).where(Subscription.user_id == user.id)
-    query_result = await db.execute(sub_query)
-    subscription = query_result.scalar_one_or_none()
-    if not subscription:
-        raise HTTPException(404, "Subscription not found")
-    if subscription.status != SubscriptionStatus.PAUSED.value:
-        raise HTTPException(400, "Only a paused subscription can be resumed")
+    subscription = await _get_subscription_or_404(user, db)
+    if subscription.status != "paused" or subscription.cancel_at:
+        raise HTTPException(
+            409,
+            "Only a paused subscription without a pending cancellation can be resumed.",
+        )
+    # A new billing period can charge immediately and must be explicitly requested.
+    # Never retry with a different mode after a provider failure.
+    data = await paddle_request(
+        "POST",
+        f"/subscriptions/{subscription.subscription_id}/resume",
+        {
+            "effective_from": "immediately",
+            "on_resume": payload.on_resume
+            if payload
+            else "continue_existing_billing_period",
+        },
+    )
+    await _save_provider_state(db, subscription, data, expected_status="active")
+    return {"message": "Subscription resumed."}
 
-    SUBSCRIPTION_ID = subscription.subscription_id
-    url = f"{settings.PADDLE_BASE_URL}/subscriptions/{SUBSCRIPTION_ID}/resume"
-    headers = {
-        "Authorization": f"Bearer {settings.PADDLE_API_KEY}",
-        "Content-Type": "application/json",
+
+@user_router.post("/billing/cancel")
+async def handle_billing_cancel(user: BillingUser, db: Database):
+    subscription = await _get_subscription_or_404(user, db)
+    if (
+        subscription.status not in {"active", "paused", "past_due", "trial"}
+        or subscription.cancel_at
+    ):
+        raise HTTPException(
+            409,
+            "This subscription cannot be canceled or already has a pending cancellation.",
+        )
+    # A paused subscription has no future billing period to schedule against.
+    immediate = subscription.status == "paused"
+    data = await paddle_request(
+        "POST",
+        f"/subscriptions/{subscription.subscription_id}/cancel",
+        {"effective_from": "immediately" if immediate else "next_billing_period"},
+    )
+    await _save_provider_state(
+        db,
+        subscription,
+        data,
+        expected_status="canceled" if immediate else None,
+        cancellation=not immediate,
+    )
+    return {
+        "message": "Subscription canceled."
+        if immediate
+        else "Cancellation scheduled for the end of the billing period."
     }
-    payload = {
-        "effective_from": "immediately",
-        "on_resume": "continue_existing_billing_period",
-    }
-
-    async def _post(body: dict) -> httpx.Response:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(url, headers=headers, json=body)
-            resp.raise_for_status()
-            return resp
-
-    try:
-        await _post(payload)
-    except httpx.HTTPStatusError as e:
-        error_code = ""
-        try:
-            error_code = e.response.json().get("error", {}).get("code", "")
-        except ValueError:
-            pass
-
-        if error_code == "subscription_continuing_existing_billing_period_not_allowed":
-            payload["on_resume"] = "start_new_billing_period"
-            try:
-                await _post(payload)  # success here means resume worked — no re-raise
-            except httpx.HTTPStatusError as retry_err:
-                log.error(
-                    f"Paddle returned an error resuming subscription for user {user.id}: {retry_err.response.text}"
-                )
-                raise HTTPException(502, "Failed to resume subscription with Paddle")
-            except Exception as retry_err:
-                log.error(
-                    f"Unexpected error resuming subscription for user {user.id}: {retry_err}"
-                )
-                raise HTTPException(500, "Unexpected error")
-        else:
-            log.error(
-                f"Paddle returned an error resuming subscription for user {user.id}: {e.response.text}"
-            )
-            raise HTTPException(502, "Failed to resume subscription with Paddle")
-
-    except Exception as e:
-        log.error(f"Unexpected error resuming subscription for user {user.id}: {e}")
-        raise HTTPException(status_code=500, detail="Unexpected error")
-
-    subscription.status = SubscriptionStatus.ACTIVE.value
-    await db.commit()
-
-    return {"message": "Subscription resumed successfully"}
 
 
 @user_router.post("/billing/cancel/undo")
-async def handle_undo_cancellation(
-    request: Request,
-    user: Annotated[User, Depends(current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-):
-    sub_query = select(Subscription).where(Subscription.user_id == user.id)
-    query_result = await db.execute(sub_query)
-    subscription = query_result.scalar_one_or_none()
-
-    if not subscription:
-        raise HTTPException(404, "Subscription not found")
-
-    # Only allow undo if subscription is still active with a future cancel_at
-    now = datetime.now(UTC)
-    if subscription.status != SubscriptionStatus.ACTIVE.value:
-        raise HTTPException(400, "Subscription is already canceled, cannot undo")
-
-    if not subscription.cancel_at or subscription.cancel_at <= now:
-        raise HTTPException(400, "No pending cancellation to undo")
-
-    url = f"{settings.PADDLE_BASE_URL}/subscriptions/{subscription.subscription_id}"
-    headers = {
-        "Authorization": f"Bearer {settings.PADDLE_API_KEY}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    payload = {
-        "scheduled_change": None  # removes the scheduled cancellation
-    }
-
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.patch(url, headers=headers, json=payload)
-            response.raise_for_status()
-
-        # Clear cancel_at locally after successful undo
-        subscription.cancel_at = None
-        await db.commit()
-
-    except httpx.HTTPStatusError as e:
-        log.error(
-            f"Paddle returned an error undoing cancellation for user {user.id}: {e.response.text}"
-        )
-        raise HTTPException(
-            502,
-            "Failed to undo cancellation with Paddle",
-            headers=hx_toast_headers(
-                "Couldn't undo the cancellation. Please try again.", "error"
-            ),
-        )
-    except Exception as e:
-        log.error(f"Unexpected error undoing cancellation for user {user.id}: {e}")
-        raise HTTPException(
-            500,
-            "Unexpected error",
-            headers=hx_toast_headers(
-                "Something went wrong. Please try again.", "error"
-            ),
-        )
-    return Response(
-        status_code=200,
-        headers=hx_toast_headers(
-            "Cancellation removed — your plan will continue as normal.",
-            "success",
-            reload=True,
-        ),
+async def handle_undo_cancellation(user: BillingUser, db: Database):
+    subscription = await _get_subscription_or_404(user, db)
+    if (
+        subscription.status == "canceled"
+        or not subscription.cancel_at
+        or as_utc(subscription.cancel_at) <= datetime.now(UTC)
+    ):
+        raise HTTPException(409, "No pending cancellation to undo.")
+    data = await paddle_request(
+        "PATCH",
+        f"/subscriptions/{subscription.subscription_id}",
+        {"scheduled_change": None},
     )
-
-
-def _plan_from_price_id(price_id: str | None) -> str:
-    return next(
-        (p.capitalize() for p, pid in PLAN_PRICE_IDS.items() if pid == price_id),
-        str(SubscriptionStatus.TRIAL.value).capitalize(),
-    )
-
-
-def _format_money(amount_str: str, currency_code: str) -> str:
-    """Paddle amounts are integer strings in the lowest denomination (cents)."""
-    try:
-        value = int(amount_str) / 100
-    except (TypeError, ValueError):
-        return f"{amount_str} {currency_code}"
-    symbol = CURRENCY_SYMBOLS.get(currency_code, "")
-    return f"{symbol}{value:,.2f}" if symbol else f"{value:,.2f} {currency_code}"
-
-
-async def _get_subscription_or_404(user: User, db: AsyncSession) -> Subscription:
-    sub_query = select(Subscription).where(Subscription.user_id == user.id)
-    query_result = await db.execute(sub_query)
-    subscription = query_result.scalar_one_or_none()
-    if not subscription:
-        raise HTTPException(404, "Subscription not found")
-    return subscription
-
-
-def _validate_plan_change(subscription: Subscription, new_plan: str) -> tuple[str, str]:
-    """Shared guard for preview + apply. Returns (current_plan, new_price_id)."""
-    if subscription.status != SubscriptionStatus.ACTIVE.value:
-        raise HTTPException(400, "Only an active subscription can change plans")
-
-    now = datetime.now(UTC)
-    if subscription.cancel_at and subscription.cancel_at > now:
+    if data.get("scheduled_change", "missing") is not None:
         raise HTTPException(
-            400,
-            "This subscription has a cancellation scheduled — undo the "
-            "cancellation before changing plans",
+            502, "Cancellation removal was not confirmed. Refresh before retrying."
         )
-
-    current_plan = _plan_from_price_id(subscription.price_id)
-    if new_plan == current_plan:
-        raise HTTPException(400, f"Subscription is already on the {new_plan} plan")
-
-    return current_plan, PLAN_PRICE_IDS[new_plan]
+    await _save_provider_state(db, subscription, data)
+    return {"message": "Cancellation removed. Your subscription will continue."}
 
 
-def _build_paddle_request(
-    subscription: Subscription, new_price_id: str
-) -> tuple[str, dict, dict]:
-    url = f"{settings.PADDLE_BASE_URL}/subscriptions/{subscription.subscription_id}"
-    headers = {
-        "Authorization": f"Bearer {settings.PADDLE_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    body = {
-        "items": [{"price_id": new_price_id, "quantity": 1}],
+def _validate_plan_change(subscription: Subscription, new_plan: str) -> str:
+    if subscription.status != "active" or subscription.cancel_at:
+        raise HTTPException(
+            409,
+            "Only an active subscription without a pending cancellation can change plans.",
+        )
+    if plan_from_price_id(subscription.price_id) == new_plan:
+        raise HTTPException(409, "Subscription is already on this plan.")
+    return _price_for_plan(new_plan)
+
+
+def _change_body(price: str) -> dict:
+    return {
+        "items": [{"price_id": price, "quantity": 1}],
         "proration_billing_mode": "prorated_immediately",
     }
-    return url, headers, body
+
+
+def _format_money(amount: str, currency_code: str) -> str:
+    # Use the currency code, not an ambiguous symbol. Paddle uses zero-decimal JPY/KRW.
+    decimals = 0 if currency_code in {"JPY", "KRW"} else 2
+    return f"{int(amount) / (10**decimals):,.{decimals}f} {currency_code}"
 
 
 @user_router.post("/billing/change-plan/preview")
 async def handle_billing_change_plan_preview(
-    payload: ChangePlanRequest,
-    user: Annotated[User, Depends(current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    payload: ChangePlanRequest, user: BillingUser, db: Database
 ) -> ChangePlanPreviewResponse:
     subscription = await _get_subscription_or_404(user, db)
-    _current_plan, new_price_id = _validate_plan_change(subscription, payload.plan)
-    url, headers, body = _build_paddle_request(subscription, new_price_id)
-
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.patch(f"{url}/preview", headers=headers, json=body)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as e:
-        log.error(
-            f"Paddle returned an error previewing plan change for user {user.id}: {e.response.text}"
-        )
-        raise HTTPException(502, "Failed to preview plan change with Paddle")
-    except Exception as e:
-        log.error(f"Unexpected error previewing plan change for user {user.id}: {e}")
-        raise HTTPException(500, "Unexpected error")
-
-    data = response.json().get("data", {})
-    result = (data.get("update_summary") or {}).get("result") or {}
-    action = result.get("action", "charge")
-    amount = result.get("amount", "0")
-    currency_code = result.get("currency_code", "USD")
-
-    return ChangePlanPreviewResponse(
-        plan=payload.plan,
-        action=action,
-        amount_display=_format_money(amount, currency_code),
-        currency_code=currency_code,
+    price = _validate_plan_change(subscription, payload.plan)
+    data = await paddle_request(
+        "PATCH",
+        f"/subscriptions/{subscription.subscription_id}/preview",
+        _change_body(price),
     )
+    try:
+        result = data["update_summary"]["result"]
+        return ChangePlanPreviewResponse(
+            plan=payload.plan,
+            action=result["action"],
+            amount_display=_format_money(result["amount"], result["currency_code"]),
+            currency_code=result["currency_code"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            502, "Unable to calculate this plan change. No change was made."
+        ) from exc
 
 
 @user_router.post("/billing/change-plan")
 async def handle_billing_change_plan(
-    payload: ChangePlanRequest,
-    user: Annotated[User, Depends(current_user)],
-    db: Annotated[AsyncSession, Depends(get_db)],
+    payload: ChangePlanRequest, user: BillingUser, db: Database
 ):
     subscription = await _get_subscription_or_404(user, db)
-    current_plan, new_price_id = _validate_plan_change(subscription, payload.plan)
-    url, headers, body = _build_paddle_request(subscription, new_price_id)
-
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.patch(url, headers=headers, json=body)
-            response.raise_for_status()
-    except httpx.HTTPStatusError as e:
-        log.error(
-            f"Paddle returned an error changing plan for user {user.id}: {e.response.text}"
-        )
-        raise HTTPException(502, "Failed to update plan with Paddle")
-    except Exception as e:
-        log.error(f"Unexpected error changing plan for user {user.id}: {e}")
-        raise HTTPException(500, "Unexpected error")
-
-    subscription.price_id = new_price_id
-    await db.commit()
-
-    direction = (
-        "upgraded"
-        if PLAN_ORDER[payload.plan] > PLAN_ORDER.get(current_plan, 0)
-        else "downgraded"
+    price = _validate_plan_change(subscription, payload.plan)
+    data = await paddle_request(
+        "PATCH", f"/subscriptions/{subscription.subscription_id}", _change_body(price)
     )
-    return {"message": f"Subscription {direction} to {payload.plan}"}
+    await _save_provider_state(db, subscription, data, expected_status="active")
+    return {"message": "Subscription plan updated."}

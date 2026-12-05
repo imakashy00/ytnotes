@@ -3,16 +3,17 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>YTNotes — AI Notes from YouTube</title>
+        <title>Ytnotes — AI Notes from YouTube</title>
 
         <!-- Tailwind CDN (plays nice for prototypes) -->
         <script src="https://cdn.tailwindcss.com"></script>
 
         <!-- Alpine.js for interactivity -->
-        <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+        <script defer src="{{ url_for('static', path='/js/alpine.js') }}"></script>
 
         <!-- htmx for progressive enhancement (Sign-in demo hooks) -->
-        <script src="https://unpkg.com/htmx.org@1.9.2"></script>
+        <meta name="htmx-config" content='{"noSwap":[204,304,"4xx","5xx"]}' />
+        <script src="{{ url_for('static', path='/vendor/htmx4.min.js') }}"></script>
         <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='favicon.svg') }}" />
 
         <style>
@@ -30,8 +31,8 @@
             <!-- NAVBAR -->
             <header class="w-full sticky top-0 bg-white z-50 shadow-sm flex justify-between items-center md:px-5 py-3 rounded-md">
                 <div class="flex items-center gap-3">
-                    <img src="./ytnote.png" alt="YTNotes" class="md:w-8 md:h-8 w-6 h-6 rounded-sm" />
-                    <span class="md:text-2xl text-gray-800 font-sans font-bold">YTNotes</span>
+                    <img src="{{ url_for('static', path='/favicon.svg') }}" alt="Ytnotes" width="32" height="32" class="md:w-8 md:h-8 w-6 h-6 rounded-sm" />
+                    <span class="md:text-2xl text-gray-800 font-sans font-bold">Ytnotes</span>
                 </div>
 
                 <nav class="hidden md:flex items-center gap-8">
@@ -53,23 +54,17 @@
                     <!-- Sign-in button uses htmx as a placeholder to post to /signin -->
                     <form action="/auth" method="post">
                         <button class="bg-gray-100 hover:bg-gray-200 px-4 w-28 py-2 rounded-lg flex gap-2">
-                            <svg xmlns="http://www.w3.org/2000/svg" x="0px" y="0px" width="20" height="20" viewBox="0 0 48 48">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+                                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z" />
                                 <path
-                                    fill="#fbc02d"
-                                    d="M43.611,20.083H42V20H24v8h11.303c-1.649,4.657-6.08,8-11.303,8c-6.627,0-12-5.373-12-12	s5.373-12,12-12c3.059,0,5.842,1.154,7.961,3.039l5.657-5.657C34.046,6.053,29.268,4,24,4C12.955,4,4,12.955,4,24s8.955,20,20,20	s20-8.955,20-20C44,22.659,43.862,21.35,43.611,20.083z"
-                                ></path>
+                                    fill="#34A853"
+                                    d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5.1c-1.8 1.2-4.1 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.3A20 20 0 0 0 24 44Z"
+                                />
+                                <path fill="#FBBC05" d="M12.6 27.7a12 12 0 0 1 0-7.4V15H5.8a20 20 0 0 0 0 18l6.8-5.3Z" />
                                 <path
-                                    fill="#e53935"
-                                    d="M6.306,14.691l6.571,4.819C14.655,15.108,18.961,12,24,12c3.059,0,5.842,1.154,7.961,3.039	l5.657-5.657C34.046,6.053,29.268,4,24,4C16.318,4,9.656,8.337,6.306,14.691z"
-                                ></path>
-                                <path
-                                    fill="#4caf50"
-                                    d="M24,44c5.166,0,9.86-1.977,13.409-5.192l-6.19-5.238C29.211,35.091,26.715,36,24,36	c-5.202,0-9.619-3.317-11.283-7.946l-6.522,5.025C9.505,39.556,16.227,44,24,44z"
-                                ></path>
-                                <path
-                                    fill="#1565c0"
-                                    d="M43.611,20.083L43.595,20L42,20H24v8h11.303c-0.792,2.237-2.231,4.166-4.087,5.571	c0.001-0.001,0.002-0.001,0.003-0.002l6.19,5.238C36.971,39.205,44,34,44,24C44,22.659,43.862,21.35,43.611,20.083z"
-                                ></path>
+                                    fill="#EA4335"
+                                    d="M24 12.1c3 0 5.7 1 7.8 3.1l5.9-5.9A19.7 19.7 0 0 0 24 4 20 20 0 0 0 5.8 15l6.8 5.3c1.6-4.8 6.1-8.2 11.4-8.2Z"
+                                />
                             </svg>
                             <span>Sign in</span>
                         </button>
@@ -112,7 +107,24 @@
             <!-- HERO -->
             <section class="flex flex-col md:flex-row items-center py-20 md:px-5 px-4 gap-8">
                 <div class="flex flex-col max-w-2xl">
-                    <span class="text-sm font-semibold tracking-wider text-[#5d3fd3] mb-2">Your note-taking assistant ✍️</span>
+                    <span class="text-sm font-semibold tracking-wider text-[#5d3fd3] mb-2"
+                        >Your note-taking assistant
+                        <svg
+                            xmlns="http://www.w3.org/2000/svg"
+                            width="16"
+                            height="16"
+                            class="inline-block align-middle"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                            focusable="false"
+                        >
+                            <path d="m16 3 5 5-12 12H4v-5Z M13 6l5 5" /></svg
+                    ></span>
                     <h1 class="text-4xl md:text-6xl font-bold text-gray-800 mb-6">Get Structured Notes from YouTube URL</h1>
                     <p class="md:text-xl text-gray-600 mb-6 md:w-2/3">
                         Save hours with AI-powered note-taking that automatically generates structured notes, organizes them in folders, and lets you edit
@@ -145,9 +157,9 @@
             <section id="features" class="py-10 bg-white">
                 <div class="container px-4">
                     <div class="text-center mb-16 max-w-3xl mx-auto">
-                        <h2 class="text-3xl md:text-4xl font-bold mb-4">Why Choose YTNotes?</h2>
+                        <h2 class="text-3xl md:text-4xl font-bold mb-4">Why Choose Ytnotes?</h2>
                         <p class="text-lg text-gray-600">
-                            AI-powered YTNotes transforms how you learn from YouTube videos, helping you save time and retain more information.
+                            AI-powered Ytnotes transforms how you learn from YouTube videos, helping you save time and retain more information.
                         </p>
                     </div>
 
@@ -162,7 +174,7 @@
                             </div>
                             <h3 class="text-xl font-semibold mb-3">Save Hours of Time</h3>
                             <p class="text-gray-600">
-                                Stop taking notes from videos manually. YTNotes creates comprehensive notes in seconds, letting you focus on learning.
+                                Stop taking notes from videos manually. Ytnotes creates comprehensive notes in seconds, letting you focus on learning.
                             </p>
                         </div>
 
@@ -181,12 +193,7 @@
                         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
                             <div class="w-12 h-12 bg-[#5d3fd3] bg-opacity-10 rounded-full flex items-center justify-center mb-5">
                                 <svg class="h-6 w-6 text-[#5d3fd3]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M8 10h.01M12 10h.01M16 10h.01M21 12.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 11-3.1-11.6"
-                                    />
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V7" />
                                 </svg>
                             </div>
                             <h3 class="text-xl font-semibold mb-3">AI Video Chatbot</h3>
@@ -198,24 +205,24 @@
                         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
                             <div class="w-12 h-12 bg-[#5d3fd3] bg-opacity-10 rounded-full flex items-center justify-center mb-5">
                                 <svg class="h-6 w-6 text-[#5d3fd3]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5h6M11 9h6M7 5v14a2 2 0 002 2h6" />
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="2"
+                                        d="M8 10h.01M12 10h.01M16 10h.01M21 12.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 11-3.1-11.6"
+                                    />
                                 </svg>
                             </div>
                             <h3 class="text-xl font-semibold mb-3">Edit Anytime</h3>
                             <p class="text-gray-600">
-                                YTNotes' rich text editor lets you customize and enhance your notes. Add your own insights or reorganize content.
+                                Ytnotes' rich text editor lets you customize and enhance your notes. Add your own insights or reorganize content.
                             </p>
                         </div>
 
                         <div class="bg-white p-6 rounded-lg border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
                             <div class="w-12 h-12 bg-[#5d3fd3] bg-opacity-10 rounded-full flex items-center justify-center mb-5">
                                 <svg class="h-6 w-6 text-[#5d3fd3]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M12 8c1.657 0 3 .895 3 2v1a3 3 0 11-6 0V10c0-1.105 1.343-2 3-2z"
-                                    />
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5h6M11 9h6M7 5v14a2 2 0 002 2h6" />
                                 </svg>
                             </div>
                             <h3 class="text-xl font-semibold mb-3">AI-Powered Insights</h3>
@@ -239,7 +246,7 @@
             <section id="working" class="py-16 bg-gray-50">
                 <div class="container px-4">
                     <div class="text-center mb-12 max-w-3xl mx-auto">
-                        <h2 class="text-3xl md:text-4xl font-bold mb-4">How YTNotes Works</h2>
+                        <h2 class="text-3xl md:text-4xl font-bold mb-4">How Ytnotes Works</h2>
                         <p class="text-lg text-gray-600">Turn YouTube videos into notes in seconds</p>
                     </div>
 
@@ -378,13 +385,13 @@
                 <div class="container px-4 max-w-3xl mx-auto">
                     <div class="text-center mb-8">
                         <h2 class="text-3xl md:text-4xl font-bold mb-4">Frequently Asked Questions</h2>
-                        <p class="text-lg text-gray-600">Find answers to common questions about YTNotes</p>
+                        <p class="text-lg text-gray-600">Find answers to common questions about Ytnotes</p>
                     </div>
 
                     <div class="space-y-6">
-                        <!-- Category: About YTNotes -->
+                        <!-- Category: About Ytnotes -->
                         <div>
-                            <h3 class="text-xl font-semibold mb-4">About YTNotes</h3>
+                            <h3 class="text-xl font-semibold mb-4">About Ytnotes</h3>
 
                             <div x-data="{sidebaropen:null}" class="space-y-2">
                                 <div class="border border-[#5d3fd3]/20 rounded-lg overflow-hidden">
@@ -392,7 +399,7 @@
                                         @click="sidebaropen === 1 ? sidebaropen = null : sidebaropen = 1"
                                         class="w-full flex justify-between items-center p-4 text-left bg-white hover:bg-gray-50 transition-colors"
                                     >
-                                        <span class="font-medium text-gray-900">What is YTNotes?</span>
+                                        <span class="font-medium text-gray-900">What is Ytnotes?</span>
                                         <svg
                                             :class="sidebaropen === 1 ? 'rotate-180' : ''"
                                             class="w-5 h-5 text-[#5d3fd3]/50 transition-transform"
@@ -406,7 +413,7 @@
                                     </button>
                                     <div x-show="sidebaropen === 1" x-collapse class="p-4 bg-gray-50 border-t border-[#5d3fd3]/20">
                                         <p class="text-gray-700">
-                                            YTNotes is an AI-powered tool that automatically converts YouTube videos into structured, well-organized notes.
+                                            Ytnotes is an AI-powered tool that automatically converts YouTube videos into structured, well-organized notes.
                                         </p>
                                     </div>
                                 </div>
@@ -416,7 +423,7 @@
                                         @click="sidebaropen === 2 ? sidebaropen = null : sidebaropen = 2"
                                         class="w-full flex justify-between items-center p-4 text-left bg-white hover:bg-gray-50 transition-colors"
                                     >
-                                        <span class="font-medium text-gray-900">How does YTNotes work?</span>
+                                        <span class="font-medium text-gray-900">How does Ytnotes work?</span>
                                         <svg
                                             :class="sidebaropen === 2 ? 'rotate-180' : ''"
                                             class="w-5 h-5 text-[#5d3fd3]/50 transition-transform"
@@ -711,8 +718,8 @@
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
                         <div>
                             <a href="/" class="flex items-center gap-2 mb-5">
-                                <img src="./ytnote.png" alt="YTNotes" width="28" height="28" class="rounded-sm" />
-                                <span class="text-xl font-bold text-gray-800">YTNotes</span>
+                                <img src="{{ url_for('static', path='/favicon.svg') }}" alt="Ytnotes" width="28" height="28" class="rounded-sm" />
+                                <span class="text-xl font-bold text-gray-800">Ytnotes</span>
                             </a>
                             <p class="text-gray-600 mb-5">YouTube videos to smart notes in seconds.</p>
                             <div class="flex space-x-4">
@@ -727,12 +734,8 @@
                         <div>
                             <h3 class="text-sm font-semibold uppercase tracking-wider mb-4">Product</h3>
                             <ul class="space-y-3 text-gray-600">
-                                <li>
-                                    <a href="#features" class="hover:text-[#5d3fd3]">Features</a>
-                                </li>
-                                <li>
-                                    <a href="#pricing" class="hover:text-[#5d3fd3]">Pricing</a>
-                                </li>
+                                <li><a href="#features" class="hover:text-[#5d3fd3]">Features</a></li>
+                                <li><a href="#pricing" class="hover:text-[#5d3fd3]">Pricing</a></li>
                             </ul>
                         </div>
 
@@ -747,19 +750,35 @@
                         <div>
                             <h3 class="text-sm font-semibold uppercase tracking-wider mb-4">Legal</h3>
                             <ul class="space-y-3 text-gray-600">
-                                <li>
-                                    <a href="/terms" class="hover:text-[#5d3fd3]">Terms of Service</a>
-                                </li>
-                                <li>
-                                    <a href="/privacy-policy" class="hover:text-[#5d3fd3]">Privacy Policy</a>
-                                </li>
+                                <li><a href="/terms" class="hover:text-[#5d3fd3]">Terms of Service</a></li>
+                                <li><a href="/privacy-policy" class="hover:text-[#5d3fd3]">Privacy Policy</a></li>
                             </ul>
                         </div>
                     </div>
 
                     <div class="border-t border-gray-200 pt-8 flex flex-col md:flex-row justify-between items-center">
-                        <p class="text-gray-500 text-sm mb-4 md:mb-0">&copy; <span id="yr"></span> YTNotes. All rights reserved.</p>
-                        <p class="text-gray-500 text-sm">Made with ❤️ by Akash Yadav</p>
+                        <p class="text-gray-500 text-sm mb-4 md:mb-0">&copy; <span id="yr"></span> Ytnotes. All rights reserved.</p>
+                        <p class="text-gray-500 text-sm">
+                            Made with
+                            <svg
+                                xmlns="http://www.w3.org/2000/svg"
+                                width="16"
+                                height="16"
+                                class="inline-block align-middle"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                role="img"
+                                aria-label="love"
+                                focusable="false"
+                            >
+                                <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z" />
+                            </svg>
+                            by Akash Yadav
+                        </p>
                     </div>
                 </div>
             </footer>
@@ -771,3 +790,4 @@
         </script>
     </body>
 </html>
+``` (This is a brief acknowledgment; the content may be truncated.) buzzercrank

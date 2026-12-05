@@ -1,9 +1,21 @@
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
-from enum import Enum as PyEnum
+from enum import Enum
+from typing import Any
 
-from sqlalchemy import TIMESTAMP, CheckConstraint, Index, Integer, String, text
+from sqlalchemy import (
+    JSON,
+    TIMESTAMP,
+    CheckConstraint,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
+from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -15,29 +27,24 @@ BLACKLIST = "blacklist"
 from sqlalchemy import (
     Boolean,
     DateTime,
-    Enum,
     ForeignKey,
-    Text,
     UniqueConstraint,
-    func,
-    select,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.orm import column_property, relationship, validates
+from sqlalchemy.orm import relationship
 
 from app.schemas.user import SubscriptionStatus
 
-
-class SubmissionStatus(str, PyEnum):
-    ACCEPTED = "accepted"
-    REJECTED = "rejected"
-
-
-UUID_PRIMARY_KEY = {
+UUID_PRIMARY_KEY: dict[str, Any] = {
     "primary_key": True,
     "default": uuid.uuid4,
     "server_default": text("gen_random_uuid()"),
 }
+
+
+class NoteType(str, Enum):
+    YOUTUBE = "youtube"
+    PDF = "pdf"
+    MANUAL = "manual"
 
 
 def generate_short_id() -> str:
@@ -187,22 +194,6 @@ class ProcessedWebhook(Base):
     )
 
 
-class OverageCharge(Base):
-    __tablename__ = "overage_charges"
-
-    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
-    subscription_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("subscriptions.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-    submission_blocks: Mapped[int] = mapped_column(Integer)
-    storage_gb: Mapped[int] = mapped_column(Integer)
-    amount_cents: Mapped[int] = mapped_column(Integer)
-    billed_at: Mapped[datetime] = mapped_column(DateTime)
-
-
 class Project(Base):
     __tablename__ = "projects"
 
@@ -229,86 +220,59 @@ class Project(Base):
 
     # Relationships
     user: Mapped["User"] = relationship(back_populates="projects")  # Link to User model
-    forms: Mapped[list["Form"]] = relationship(
-        "Form",
-        order_by="desc(Form.updated_at), desc(Form.created_at)",
+    notes: Mapped[list["Note"]] = relationship(
+        "Note",
+        order_by="desc(Note.updated_at), desc(Note.created_at)",
         back_populates="project",
-        cascade="all, delete-orphan",  # Deleting a project automatically wipes its forms
+        cascade="save-update, merge",
+        passive_deletes=True,
     )
 
 
-class Form(Base):
-    __tablename__ = "forms"
+class Note(Base):
+    __tablename__ = "notes"
 
     id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
 
-    name: Mapped[str] = mapped_column(String(150), nullable=False)
-    public_id: Mapped[str] = mapped_column(
-        String(8), unique=True, index=True, nullable=False, default=generate_short_id
-    )
-    # Forms belong to a Project, which implicitly links them to a User
-    project_id: Mapped[uuid.UUID] = mapped_column(
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("projects.id", ondelete="CASCADE"),
+        ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    honeypot: Mapped[str] = mapped_column(String(36), nullable=False, default="gotcha")
-
-    # TODO: Add constraints on the String and arary size of the allowed domains
-    allowed_domains: Mapped[list[str]] = mapped_column(
-        ARRAY(String), server_default="{}", default=list
-    )
-    redirect: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    redirect_url: Mapped[str | None] = mapped_column(String(2083), nullable=True)
-    notification_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    autoresponse: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    autoresponse_recipient_key: Mapped[str | None] = mapped_column(
-        String(100), nullable=True
-    )
-    duplicate_allowed: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True
-    )
-    duplicate_check_input: Mapped[str | None] = mapped_column(
-        String(100), nullable=True
-    )
-    turnstile_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False
-    )
-    turnstile_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
-
-    # Add these inside your Form class definition
-
-    # Template configurations sent to your users' customers
-    customer_subject: Mapped[str] = mapped_column(
-        String(255), nullable=False, server_default="Submission Received."
-    )
-    customer_body: Mapped[str] = mapped_column(
-        Text,
+    type: Mapped[NoteType] = mapped_column(
+        SQLAlchemyEnum(
+            NoteType,
+            name="note_type",
+            values_callable=lambda enum: [item.value for item in enum],
+        ),
         nullable=False,
-        server_default="Hi,\n\nThank you for reaching out! We received your submission.",
     )
-
-    # Store form structures, fields, inputs, or schemas easily using raw strings or a JSON block
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    sub_message: Mapped[str] = mapped_column(
-        String(200), nullable=False, server_default="Submission successful!"
+    content: Mapped[str] = mapped_column(
+        Text, nullable=False, default='{"ops":[{"insert":"\\n"}]}'
     )
-    sub_bg_color: Mapped[str] = mapped_column(
-        String(6), nullable=False, server_default="ffffff", default="ffffff"
+    source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_meta: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    source_passages: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    revision: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
     )
-    sub_txt_color: Mapped[str] = mapped_column(
-        String(6), nullable=False, server_default="000000", default="000000"
+    source_status: Mapped[str] = mapped_column(
+        String(30), default="ready", server_default="ready", nullable=False
     )
-    sub_lnk_color: Mapped[str] = mapped_column(
-        String(6), nullable=False, server_default="3b82f6", default="3b82f6"
+    source_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    generation_status: Mapped[str] = mapped_column(
+        String(30), default="idle", server_default="idle", nullable=False
     )
-
-    submissions_count: Mapped[int] = column_property(
-        select(func.count())
-        .select_from(text("submissions"))
-        .where(text("submissions.form_id = forms.id"))
-        .scalar_subquery()
+    generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    generation_result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -321,210 +285,137 @@ class Form(Base):
     )
 
     # Relationships
-    project: Mapped["Project"] = relationship(back_populates="forms")
-    submissions: Mapped[list["Submission"]] = relationship(
-        "Submission",
-        back_populates="form",
-        order_by="desc(Submission.created_at)",
-        cascade="all, delete-orphan",
-    )
-
-    @validates("honeypot")
-    def validate_honeypot(self, key: str, value: str | None) -> str:
-        if value:
-            return value.strip().lstrip("_")[:36] or "gotcha"
-        return "gotcha"
-
-    @validates("sub_bg_color")
-    def validate_sub_bg_color(self, key: str, value: str | None) -> str:
-        if value:
-            return value.strip().lstrip("#")[:6] or "ffffff"
-        return "ffffff"
-
-    @validates("sub_txt_color")
-    def validate_sub_txt_color(self, key: str, value: str | None) -> str:
-        if value:
-            return value.strip().lstrip("#")[:6] or "000000"
-        return "000000"
-
-    @validates("sub_lnk_color")
-    def validate_sub_lnk_color(self, key: str, value: str | None) -> str:
-        if value:
-            return value.strip().lstrip("#")[:6] or "3b82f6"
-        return "3b82f6"
+    project: Mapped["Project | None"] = relationship(back_populates="notes")
 
 
-class Submission(Base):
-    __tablename__ = "submissions"
+class NoteAsset(Base):
+    __tablename__ = "note_assets"
+    __table_args__ = (Index("ix_note_assets_cleanup", "status", "cleanup_after"),)
 
     id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
-
-    form_id: Mapped[str] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("forms.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-
-    # 4. Dynamic Payload Storage (PostgreSQL JSONB)
-    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
-
-    integration_sync_status: Mapped[dict] = mapped_column(
-        JSONB,
-        default=dict,
-        nullable=False,
-    )
-
-    status: Mapped[SubmissionStatus] = mapped_column(
-        Enum(
-            SubmissionStatus,
-            values_callable=lambda enum_cls: [e.value for e in enum_cls],
-            name="submissionstatus",
-        ),
-        nullable=False,
-        default=SubmissionStatus.ACCEPTED,
-        server_default=SubmissionStatus.ACCEPTED.value,
-        index=True,
-    )
-    opened: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    country: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(UTC)
-    )
-
-    form: Mapped["Form"] = relationship("Form", back_populates="submissions")
-
-    @property
-    def integration_sync_state(self) -> str:
-        status_map = self.integration_sync_status or {}
-        states = [
-            entry.get("state")
-            for entry in status_map.values()
-            if isinstance(entry, dict)
-        ]
-
-        if not states:
-            return "not_synced"
-        if any(state == "failed" for state in states):
-            return "failed"
-        if any(state in {"pending", "queued", "awaiting_auth"} for state in states):
-            return "pending"
-        if all(state == "synced" for state in states):
-            return "synced"
-        return "partial"
-
-    @property
-    def integration_sync_summary(self) -> str | None:
-        status_map = self.integration_sync_status or {}
-        if not status_map:
-            return None
-
-        parts: list[str] = []
-        for provider, entry in status_map.items():
-            if not isinstance(entry, dict):
-                continue
-
-            state = entry.get("state")
-            message = entry.get("message")
-            if state == "synced":
-                parts.append(f"{provider}: synced")
-            elif state == "failed":
-                parts.append(f"{provider}: failed")
-            elif state == "awaiting_auth":
-                parts.append(f"{provider}: auth required")
-            elif state == "pending":
-                parts.append(f"{provider}: pending")
-            elif message:
-                parts.append(f"{provider}: {message}")
-
-        return ", ".join(parts) if parts else None
-
-
-class IntegrationProvider(str, PyEnum):
-    GOOGLE_SHEETS = "google_sheets"
-    NOTION = "notion"
-    SLACK = "slack"
-
-
-class Integration(Base):
-    __tablename__ = "integrations"
-
-    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
-
+    # Keep cleanup records even if a note/account is removed by a database cascade.
     user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    note_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
+        ForeignKey("notes.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
-
-    provider: Mapped[IntegrationProvider] = mapped_column(
-        Enum(IntegrationProvider, name="integrationprovider"),
-        nullable=False,
-    )
-
-    # OAuth access token
-    access_token: Mapped[str | None] = mapped_column(Text)
-
-    # OAuth refresh token where applicable
-    refresh_token: Mapped[str | None] = mapped_column(Text)
-
-    # Provider-specific information
-    integration_metadata: Mapped[dict] = mapped_column(
-        JSONB,
-        default=dict,
-        nullable=False,
-    )
-
-    enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        default=True,
-        nullable=False,
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    object_key: Mapped[str] = mapped_column(String(500), nullable=False, unique=True)
+    filename: Mapped[str] = mapped_column(String(150), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="uploading", nullable=False)
+    cleanup_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
 
 
-class FormIntegration(Base):
-    __tablename__ = "form_integrations"
+class NoteJob(Base):
+    __tablename__ = "note_jobs"
+    __table_args__ = (
+        Index("ix_note_jobs_claim", "status", "available_at", "lease_until"),
+        Index("ix_note_jobs_note_kind", "note_id", "kind", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=False, index=True
+    )
+    note_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("notes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    progress: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
+    )
+    lease_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
+class YoutubeTranscript(Base):
+    __tablename__ = "youtube_transcripts"
+
+    id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
+    video_id: Mapped[str] = mapped_column(String(11), nullable=False, unique=True)
+
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+    chunks: Mapped[list["YoutubeTranscriptChunk"]] = relationship(
+        back_populates="transcript",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="YoutubeTranscriptChunk.chunk_index",
+    )
+
+
+class YoutubeTranscriptChunk(Base):
+    __tablename__ = "youtube_transcript_chunks"
     __table_args__ = (
         UniqueConstraint(
-            "form_id", "integration_id", name="uq_form_integrations_form_integration"
+            "transcript_id",
+            "chunk_index",
+            name="uq_transcript_chunk_index",
         ),
     )
-
     id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), **UUID_PRIMARY_KEY)
 
-    form_id: Mapped[uuid.UUID] = mapped_column(
+    transcript_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("forms.id", ondelete="CASCADE"),
+        ForeignKey("youtube_transcripts.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
 
-    integration_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("integrations.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
 
-    config: Mapped[dict] = mapped_column(
-        JSONB,
-        default=dict,
-        nullable=False,
-    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
 
-    enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        default=True,
-        nullable=False,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(UTC)
-    )
+    start_seconds: Mapped[float | None] = mapped_column(Float)
+    end_seconds: Mapped[float | None] = mapped_column(Float)
+
+    token_count: Mapped[int | None] = mapped_column(Integer)
+
+    transcript: Mapped["YoutubeTranscript"] = relationship(back_populates="chunks")
 
 
 class AuthToken(Base):
@@ -583,36 +474,4 @@ class RateLimitBucket(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
-    )
-
-
-class ThankYouToken(Base):
-    __tablename__ = "thankyoutokens"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        **UUID_PRIMARY_KEY,
-    )
-
-    token_hash: Mapped[str] = mapped_column(
-        String(64),
-        nullable=False,
-        unique=True,
-    )
-
-    submission_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("submissions.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
-
-    expires_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True),
-        nullable=False,
-    )
-
-    used_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True),
-        nullable=True,
     )

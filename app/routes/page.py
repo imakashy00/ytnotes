@@ -2,26 +2,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
-from loguru import logger as log
 
 from app.core.templates import temp
 from app.models.user import User
 from app.services.dependencies import current_user
 
 page_router = APIRouter()
-
-BLOG_ARTICLES = {
-    "how-to-add-a-contact-form-to-a-static-html-website": {
-        "slug": "how-to-add-a-contact-form-to-a-static-html-website",
-        "title": "How to Add a Contact Form to a Static HTML Website",
-        "template": "blog_detail.html",
-    },
-    "how-to-use-formdata-in-a-static-html-website": {
-        "slug": "how-to-use-formdata-in-a-static-html-website",
-        "title": "How to Use Formdata in a Static HTML Website (Step-by-Step Guide)",
-        "template": "blog_formdata_guide.html",
-    },
-}
 
 
 @page_router.get("/billing", response_class=HTMLResponse)
@@ -62,26 +48,7 @@ async def blogs(request: Request):
 @page_router.get("/blogs/{blog_id}", response_class=HTMLResponse)
 async def blog(request: Request, blog_id: str):
     """Individual blog article page."""
-    normalized_slug = blog_id.strip().lower()
-    slug_aliases = {
-        "1": "how-to-add-a-contact-form-to-a-static-html-website",
-        "how-to-add-a-contact-form": "how-to-add-a-contact-form-to-a-static-html-website",
-        "2": "how-to-use-formdata-in-a-static-html-website",
-        "how-to-use-formdata": "how-to-use-formdata-in-a-static-html-website",
-        "formdata-guide": "how-to-use-formdata-in-a-static-html-website",
-    }
-    resolved_key = slug_aliases.get(normalized_slug, normalized_slug)
 
-    if resolved_key in BLOG_ARTICLES:
-        article = BLOG_ARTICLES[resolved_key]
-        return temp.TemplateResponse(
-            request=request,
-            name=article["template"],
-            context={
-                "request": request,
-                "article": article,
-            },
-        )
     return temp.TemplateResponse(
         request=request,
         name="404.html",

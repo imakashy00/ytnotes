@@ -29,6 +29,13 @@ MAX_CONCURRENT_UPLOADS = 6
 
 @asynccontextmanager
 async def _client():
+    if any(
+        not value or value.endswith("_default")
+        for value in (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET)
+    ):
+        raise RuntimeError(
+            "Private storage is not configured. Set the server-side R2 environment variables."
+        )
     async with cast(
         Any,
         _session.client(

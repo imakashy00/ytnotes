@@ -1,4 +1,5 @@
-import os
+import sys
+from pathlib import Path
 
 from loguru import logger
 
@@ -10,7 +11,10 @@ def setup_logger():
 
     logger.remove()
 
-    os.makedirs("logs", exist_ok=True)
+    project_root = Path(__file__).resolve().parents[2]
+    log_directory = project_root / "logs"
+    log_directory.mkdir(parents=True, exist_ok=True)
+    log_file = log_directory / "app.log"
 
     is_development = settings.ENV == "development"
 
@@ -30,7 +34,7 @@ def setup_logger():
     console_level = "DEBUG" if is_development else "INFO"
 
     logger.add(
-        sink=lambda message: print(message, end=""),
+        sink=sys.stderr,
         level=console_level,
         colorize=is_development,
         backtrace=is_development,
@@ -55,16 +59,17 @@ def setup_logger():
     file_level = "DEBUG" if is_development else "ERROR"
 
     logger.add(
-        "logs/app.log",
+        str(log_file),
         level=file_level,
         rotation="10 MB",
         retention="7 days",
-        compression="zip",
+        compression=None,
         encoding="utf-8",
-        enqueue=True,
+        enqueue=False,
         backtrace=is_development,
         diagnose=is_development,
         format="{time:YYYY-MM-DD HH:mm:ss} | {level} | {message}",
     )
 
+    logger.info("File logging initialized: {}", log_file)
     return logger

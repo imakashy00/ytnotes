@@ -13,7 +13,7 @@ def decode(token: str) -> dict:
     try:
         return jwt.decode(
             token,
-            str(settings.JWT_SECRET),
+            settings.JWT_SECRET.get_secret_value(),
             algorithms=[settings.JWT_ALGO],
             options={"require": ["exp", "jti", "sub", "type"]},
         )

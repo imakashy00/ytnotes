@@ -41,6 +41,9 @@ env/
 .env.local
 .env.*.local
 
+# Local dependency/browser/tokenizer caches
+.cache/
+
 # Testing
 .pytest_cache/
 .coverage
@@ -82,6 +85,8 @@ tailwindcss.exe
 akash
 todo.md
 akash.json
+plan.md
+.env.example
 
 # Local scripts
 start_server.sh

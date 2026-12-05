@@ -15,7 +15,7 @@ class ProjectRepository:
         result = await self.db.execute(
             select(Project)
             .where(Project.user_id == user_id)
-            .options(selectinload(Project.forms))
+            .options(selectinload(Project.notes))
             .order_by(desc(Project.updated_at), desc(Project.created_at))
         )
         return list(result.scalars().unique().all())
@@ -30,7 +30,7 @@ class ProjectRepository:
     async def get_for_user(self, project_id: UUID, user_id: UUID) -> Project | None:
         result = await self.db.execute(
             select(Project)
-            .options(selectinload(Project.forms))
+            .options(selectinload(Project.notes))
             .where(Project.user_id == user_id)
             .where(Project.id == project_id)
         )

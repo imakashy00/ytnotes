@@ -1,41 +1,3 @@
-# from fastapi import Request
-# from fastapi.responses import JSONResponse
-# from slowapi import Limiter
-# from slowapi.errors import RateLimitExceeded
-# from slowapi.middleware import SlowAPIMiddleware
-# from slowapi.util import get_remote_address
-
-# from app.core.settings import settings
-
-# # Create limiter instance with Redis backend
-# limiter = Limiter(
-#     key_func=get_remote_address,
-#     default_limits=[f"{settings.RATE_LIMIT_PER_MINUTE}/minute"],
-#     storage_uri=str(settings.REDIS_URL),
-#     enabled=settings.RATE_LIMIT_ENABLED,
-# )
-
-
-# async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
-#     return JSONResponse(
-#         status_code=429,
-#         content={"detail": "Rate limit exceeded. Try again later."},
-#         headers={"Retry-After": "60"},
-#     )
-
-
-# def setup_rate_limiting(app):
-#     """Add rate limiting middleware to FastAPI app"""
-#     app.state.limiter = limiter
-#     app.add_middleware(SlowAPIMiddleware)
-#     app.add_exception_handler(
-#         RateLimitExceeded, rate_limit_exceeded_handler
-#     )  # ← add this
-
-
-# # Only trust your specific proxy IP
-# # uv run uvicorn main:app --proxy-headers --forwarded-allow-ips="203.0.113.10"
-
 """Postgres-backed fixed-window rate limiter — replaces slowapi's Redis
 storage backend. `limits`/slowapi has no Postgres storage option, so this
 is a small hand-rolled FastAPI dependency instead of a `storage_uri` swap.
@@ -79,7 +41,13 @@ def _bucket_start(now: datetime, window_seconds: int) -> datetime:
     return datetime.fromtimestamp(bucket, tz=UTC)
 
 
-def rate_limit(limit: int, window_seconds: int = 60, key_prefix: str = "global"):
+def rate_limit(
+    limit: int,
+    window_seconds: int = 60,
+    key_prefix: str = "global",
+    *,
+    per_user: bool = False,
+):
     async def dependency(
         request: Request, db: Annotated[AsyncSession, Depends(get_db)]
     ) -> None:
@@ -87,7 +55,13 @@ def rate_limit(limit: int, window_seconds: int = 60, key_prefix: str = "global")
             return
 
         client_ip = request.client.host if request.client else "unknown"
-        bucket_key = f"{key_prefix}:{client_ip}"
+        payload = getattr(request.state, "user", None)
+        identity = (
+            f"user:{payload['sub']}"
+            if per_user and payload and payload.get("sub")
+            else f"ip:{client_ip}"
+        )
+        bucket_key = f"{key_prefix}:{identity}"
         now = datetime.now(UTC)
         window_start = _bucket_start(now, window_seconds)
 
@@ -120,6 +94,7 @@ def rate_limit(limit: int, window_seconds: int = 60, key_prefix: str = "global")
         except HTTPException:
             raise
         except Exception:
+            await db.rollback()
             if settings.ENV == "development":
                 return
             raise
@@ -136,5 +111,3 @@ async def cleanup_expired_buckets(
     )
     await db.commit()
     return cast(CursorResult, result).rowcount or 0
-
-

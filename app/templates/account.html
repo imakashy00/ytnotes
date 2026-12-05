@@ -1,624 +1,209 @@
-<!-- account.html -->
-{% extends 'base.html' %}
-
-{% block title %}Account — Formdata{% endblock %}
-
-{% block content %}
-
-
-<div class="page animate-slide-up" id="page-account">
-    <div class="p-5 md:p-7 max-w-4xl mx-auto space-y-8">
-
-        <!-- 1. Profile Section -->
-        <div class="bg-white rounded-xl border border-gray-100 shadow-sm">
-            <div class="px-5 py-4 border-b border-gray-50">
-                <h2 class="text-sm font-semibold text-gray-900">Profile Information</h2>
+{% extends 'base.html' %} {% from 'partials/icons.html' import icon %} {% block title %}Account — Ytnotes{% endblock %} {% block head %}
+<link rel="stylesheet" href="{{ url_for('static', path='/css/account.css') }}" />
+{% endblock %} {% block content %}
+<div id="accountLayout" class="nw nw-account-layout nw-sidebar-collapsed">
+    <a class="nw-skip" href="#page-account">Skip to account</a>
+    <div class="nw-layout">
+        <div id="accountSidebarBackdrop" class="nw-backdrop" hidden></div>
+        <aside id="accountSidebar" class="nw-sidebar" aria-label="Notes workspace">
+            <div class="nw-sidebar-brand">
+                <a class="nw-brand" href="/dashboard" aria-label="Ytnotes library" title="Ytnotes library"
+                    ><img class="nw-logo" src="{{ url_for('static', path='/favicon.svg') }}" width="34" height="34" alt="" /><span class="nw-brand-name"
+                        >Ytnotes</span
+                    ></a
+                >
+                <button
+                    id="accountSidebarToggle"
+                    class="nw-icon nw-sidebar-toggle"
+                    type="button"
+                    aria-label="Expand sidebar"
+                    title="Expand sidebar"
+                    aria-controls="accountSidebar"
+                    aria-expanded="false"
+                    hidden
+                >
+                    <img class="nw-logo nw-sidebar-toggle-logo" src="{{ url_for('static', path='/favicon.svg') }}" width="34" height="34" alt="" />
+                    {{ icon('sidebar') }}
+                </button>
             </div>
-            <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-semibold text-gray-500">Full name</label>
-                    <input id="accountName" type="text" value="{{ user.name }}" disabled
-                        class="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand transition-colors" />
-                </div>
-                <div class="flex flex-col gap-1.5">
-                    <label class="text-xs font-semibold text-gray-500">Email address</label>
-                    <input id="accountEmail" type="email" value="{{ user.email }}" disabled
-                        class="w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:border-brand transition-colors" />
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. Account Usage -->
-        <div class="space-y-4">
-            <div class="flex items-center justify-between pl-1">
-                <h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">Account Usage</h3>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-                {% set submissions_bar_tone = 'bg-red-500' if submission_quota.percentage >= 100 else ('bg-amber-500' if
-                submission_quota.percentage >= 80 else 'bg-brand') %}
-                <!-- Form Submissions -->
-                <div class="bg-white rounded-xl border border-gray-100 shadow-sm">
-                    <div class="px-5 py-4 border-b border-gray-50 flex justify-between items-center">
-                        <p class="text-sm font-semibold text-gray-900">Form Submissions</p>
-                        <span class="text-xs text-gray-400 font-medium">This month</span>
+            <nav class="nw-account-nav" aria-label="Workspace navigation">
+                <a class="nw-account-nav-link" href="/dashboard" aria-label="Back to library" title="Back to library"
+                    >{{ icon('folder') }}<span class="nw-nav-label">Back to library</span></a
+                >
+                <a class="nw-account-nav-link" href="/account" aria-current="page" aria-label="Account" title="Account"
+                    >{{ icon('account') }}<span class="nw-nav-label">Account</span></a
+                >
+            </nav>
+            {% include 'partials/sidebar_account.html' %}
+        </aside>
+        <div class="nw-body nw-account-body">
+            <div id="page-account" class="nw-account-content" tabindex="-1">
+                <header class="nw-account-header">
+                    <span class="nw-eyebrow">YOUR WORKSPACE, YOUR WAY</span>
+                    <h1>Account</h1>
+                    <p>Your profile and subscription, in one place.</p>
+                </header>
+                <section aria-labelledby="profile-heading" class="nw-account-card">
+                    <div class="nw-account-card-heading">
+                        <span class="nw-account-card-icon" aria-hidden="true"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="8" r="4" />
+                                <path d="M4 21v-2a8 8 0 0 1 16 0v2" /></svg
+                        ></span>
+                        <h2 id="profile-heading">Profile information</h2>
                     </div>
-                    <div class="p-5">
-                        <div class="flex items-end justify-between mb-3">
-                            <div>
-                                <p class="text-xs font-medium text-gray-400">Used this month</p>
-                                <p class="text-xl font-bold text-gray-900">{{ '{:,}'.format(submission_quota.usage) }}
-                                    <span class="text-sm font-medium text-gray-400">/ {{
-                                        '{:,}'.format(submission_quota.limit)
-                                        }}</span>
-                                </p>
-                            </div>
-                            <span
-                                class="text-xs font-semibold {{ 'text-red-600' if submission_quota.percentage >= 100 else ('text-amber-600' if submission_quota.percentage >= 80 else 'text-gray-500') }}">{{
-                                submission_quota.percentage }}%</span>
-                        </div>
-                        <div class="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                            <div class="{{ submissions_bar_tone }} h-full rounded-full transition-all"
-                                style="width: {{ submission_quota.percentage }}%">
-                            </div>
-                        </div>
-                        {% if submission_quota.percentage >= 100 %}
-                        <p class="text-xs text-red-600 mt-2">
-                            You've hit this month's limit — you have {{ submission_quota.extra }} extra submissions.
-                        </p>
-                        {% endif %}
-
-                    </div>
-                </div>
-
-                <!-- Account Storage -->
-                <div class="bg-white rounded-xl border border-gray-100 shadow-sm">
-                    <div class="px-5 py-4 border-b border-gray-50">
-                        <p class="text-sm font-semibold text-gray-900">Account Storage</p>
-                    </div>
-                    <div class="p-5 space-y-3">
-                        {% if storage_quota.limit_gb and storage_quota.limit_gb > 0 %}
-                        {% set storage_bar_tone = 'bg-red-500' if storage_quota.percentage >= 100 else ('bg-amber-500'
-                        if
-                        storage_quota.percentage >= 80 else 'bg-brand') %}
-                        <div class="flex justify-between items-end">
-                            <div class="flex flex-col">
-                                <p class="text-xs font-medium text-gray-400">Storage Used</p>
-                                <p class="text-xl font-bold text-gray-900">
-                                    {{ storage_quota.used_gb }}
-                                    <span class="text-sm font-medium text-gray-400">/ {{ storage_quota.limit_gb }}
-                                        GB</span>
-                                </p>
-                            </div>
-
-                            <span
-                                class="text-xs font-semibold {{ 'text-red-600' if storage_quota.percentage >= 100 else ('text-amber-600' if storage_quota.percentage >= 80 else 'text-gray-500') }}">{{
-                                storage_quota.percentage }}%</span>
-                        </div>
-                        <div class="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                            <div class="{{ storage_bar_tone }} h-full rounded-full transition-all"
-                                style="width: {{ storage_quota.percentage }}%"></div>
-                        </div>
-                        {% else %}
-                        <p class="text-sm text-gray-500">File uploads aren't included on your plan.</p>
-                        <p class="text-xs text-gray-400">Upgrade to Studio for 2GB of storage, plus attachments and file
-                            uploads on your forms.</p>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- 4. Billing & Subscription -->
-        <div class="space-y-6">
-
-            <div>
-                <h1 class="text-2xl font-extrabold tracking-tight text-gray-900">Billing & Subscription</h1>
-                <p class="mt-1 text-sm text-gray-500">Manage your plan, payment method, and subscription status.</p>
-            </div>
-
-            <!-- Status banner: exactly one of these states renders -->
-            {% if subscription_status == 'none' %}
-            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                <p class="text-lg font-bold text-gray-900">No active plan</p>
-                <p class="text-sm text-gray-500 mt-1">Choose Solo or Studio below to start collecting submissions.</p>
-            </div>
-
-            {% elif subscription_status == 'trial' %}
-            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                <div class="flex items-center gap-2.5">
-                    <span class="text-2xl font-extrabold text-gray-900">
-                        {% if current_plan != 'none' %}{{ current_plan }}{% else %}Free{% endif %}
-                    </span>
-                    <span
-                        class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-light text-brand">Trial</span>
-                </div>
-                <p class="text-sm text-gray-500 mt-1">
-                    {% if trial_days_left is not none and trial_days_left > 0 %}
-                    {{ trial_days_left }} day{{ 's' if trial_days_left != 1 else '' }} left — choose a plan below before
-                    your trial ends.
-                    {% else %}
-                    Your trial has ended — choose a plan below to keep your forms active.
-                    {% endif %}
-                </p>
-            </div>
-
-            {% else %}
-            <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-6">
-                <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-6">
-                    <div class="space-y-1">
-                        <div class="flex items-center gap-2.5">
-                            <span class="text-2xl font-extrabold text-gray-900">{{ current_plan }}
-                                Plan</span>
-                            {% if subscription_status == 'active' %}
-                            <span
-                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Active</span>
-                            {% elif subscription_status == 'paused' %}
-                            <span
-                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Paused</span>
-                            {% elif subscription_status == 'past_due' %}
-                            <span
-                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">Payment
-                                failed</span>
-                            {% elif subscription_status == 'canceled' %}
-                            <span
-                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-600">Canceled</span>
-                            {% else %}
-                            <span
-                                class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-600">{{
-                                subscription_status | capitalize }}</span>
-                            {% endif %}
-                        </div>
-
-                        {% if subscription_status == 'active' %}
-                        {% if cancel_at %}
-                        <p class="text-sm text-red-500">⚠️ Cancels on {{ cancel_at }}</p>
-                        {% else %}
-                        <p class="text-sm text-gray-500">
-                            Renews at
-                            {%if current_plan == 'studio' %} 20 {% else %} 10 {%
-                            endif %}/month{% if
-                            renews_at %} on {{ renews_at}}{% endif %}
-                        </p>
-                        {% endif %}
-                        {% elif subscription_status == 'paused' %}
-                        <p class="text-sm text-gray-500">{% if resumes_at %}Paused — resumes {{ resumes_at }}{% else
-                            %}Paused indefinitely{% endif %}</p>
-                        {% elif subscription_status == 'past_due' %}
-                        <p class="text-sm text-red-600">We couldn't process your last payment. Update your payment
-                            method to keep your plan active.</p>
-                        {% elif subscription_status == 'canceled' %}
-                        <p class="text-sm text-gray-500">{% if renews_at %}Access ends {{ renews_at }}.{% else %}Your
-                            plan has been canceled.{% endif %} Choose a plan below to resubscribe.</p>
-                        {% endif %}
-                    </div>
-
-                    <div
-                        class="flex flex-wrap items-center gap-x-8 gap-y-3 text-xs border-t md:border-t-0 pt-4 md:pt-0 border-gray-100">
-                        {% if card_last4 %}
+                    <dl class="nw-account-details">
                         <div>
-                            <span class="text-gray-400 block font-medium uppercase tracking-wider mb-0.5">Payment
-                                method</span>
-                            <span class="font-semibold text-gray-700">{{ card_brand | default('Card') }} •••• {{
-                                card_last4 }}</span>
+                            <dt class="text-sm text-gray-500">Full name</dt>
+                            <dd>{{ user.name }}</dd>
                         </div>
-                        {% endif %}
-                        {% if invoices_url %}
                         <div>
-                            <span class="text-gray-400 block font-medium uppercase tracking-wider mb-0.5">Billing
-                                history</span>
-                            <a href="{{ invoices_url }}" target="_blank" rel="noopener"
-                                class="font-semibold text-brand hover:underline">View invoices</a>
+                            <dt class="text-sm text-gray-500">Email address</dt>
+                            <dd class="break-all">{{ user.email }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-sm text-gray-500">Member since</dt>
+                            <dd>{{ user.created_at.strftime('%b %d, %Y') if user.created_at else 'Not available' }}</dd>
+                        </div>
+                    </dl>
+                    <p class="nw-account-help">Profile details come from your Google sign-in.</p>
+                </section>
+                <section aria-labelledby="subscription-heading" class="nw-account-card">
+                    <div class="nw-account-card-heading">
+                        <span class="nw-account-card-icon" aria-hidden="true"
+                            ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="5" width="18" height="14" rx="2" />
+                                <path d="M3 10h18M7 15h3" /></svg
+                        ></span>
+                        <h2 id="subscription-heading">Subscription</h2>
+                    </div>
+                    <dl class="nw-account-details">
+                        <div>
+                            <dt class="text-sm text-gray-500">Plan</dt>
+                            <dd>
+                                {{ 'Plan not recognized' if current_plan == 'unknown' else ('No subscription' if current_plan == 'none' else
+                                current_plan|capitalize) }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-sm text-gray-500">Status</dt>
+                            <dd>{{ subscription_status|replace('_', ' ')|capitalize }}</dd>
+                        </div>
+                        {% if plan_interval %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Billing interval</dt>
+                            <dd>{{ plan_interval|capitalize }}</dd>
+                        </div>
+                        {% endif %} {% if period_start %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Current period started</dt>
+                            <dd>{{ period_start }}</dd>
+                        </div>
+                        {% endif %} {% if period_end %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Current period ends</dt>
+                            <dd>{{ period_end }}</dd>
+                        </div>
+                        {% endif %} {% if trial_end %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Trial ends</dt>
+                            <dd>{{ trial_end }}{% if trial_days_left == 0 %} (less than one day remaining or expired){% endif %}</dd>
+                        </div>
+                        {% endif %} {% if cancel_at %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Cancellation scheduled</dt>
+                            <dd>{{ cancel_at }}</dd>
+                        </div>
+                        {% endif %} {% if canceled_at %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Canceled on</dt>
+                            <dd>{{ canceled_at }}</dd>
+                        </div>
+                        {% endif %} {% if sub_id %}
+                        <div>
+                            <dt class="text-sm text-gray-500">Subscription ID</dt>
+                            <dd class="break-all text-sm">{{ sub_id }}</dd>
                         </div>
                         {% endif %}
+                    </dl>
+                    {% if subscription_status == 'past_due' %}
+                    <p class="nw-account-notice" role="alert">Your payment is past due. Please update your payment details in the billing portal.</p>
+                    {% endif %} {% if subscription_status == 'paused' %}
+                    <p class="text-sm">
+                        Your subscription is paused. Resume to restore subscription access. Resuming may restart billing under your Paddle terms.
+                    </p>
+                    {% endif %} {% if cancel_at %}
+                    <p class="text-sm">Cancellation is scheduled. You can undo it before the effective date.</p>
+                    {% endif %}
+                    <div class="nw-account-actions">
+                        {% if can_pause %}<button type="button" data-billing-action="pause" class="border rounded-lg px-4 py-2">Pause subscription</button>{%
+                        endif %} {% if can_resume %}<button type="button" data-billing-action="resume" class="border rounded-lg px-4 py-2">
+                            Resume subscription</button
+                        >{% endif %} {% if can_cancel %}<button type="button" data-billing-action="cancel" class="border rounded-lg px-4 py-2 text-red-600">
+                            Cancel subscription</button
+                        >{% endif %} {% if can_undo_cancel %}<button type="button" data-billing-action="cancel/undo" class="border rounded-lg px-4 py-2">
+                            Undo cancellation</button
+                        >{% endif %} {% if portal_links.overview_url %}<a
+                            href="{{ portal_links.overview_url }}"
+                            rel="noreferrer"
+                            class="border rounded-lg px-4 py-2"
+                            >Billing portal &amp; invoices</a
+                        >{% endif %}
                     </div>
-                </div>
-
-                <!-- Action row: only relevant while there's a live subscription to manage -->
-                {% if subscription_status in ['active', 'paused', 'past_due'] %}
-                <div class="mt-6 pt-5 border-t border-gray-100 flex flex-wrap items-center gap-3">
-                    <a href="{{ portal_links.update_payment_url }}" target="_blank"
-                        class="px-4 py-2 rounded-lg border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition">
-                        Update payment method
-                    </a>
-
-                    {% if not cancel_at %}
-                    {% if subscription_status == 'paused' %}
-                    <button onclick="resumeSubscription(this)"
-                        class="px-4 py-2 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-dark transition">
-                        Resume subscription
-                    </button>
-                    {% elif subscription_status == 'active' %}
-                    <button onclick="pauseSubscription(this)"
-                        class="px-4 py-2 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 text-sm font-semibold hover:bg-amber-100 transition">
-                        Pause subscription
-                    </button>
+                    {% if portal_unavailable %}
+                    <p role="status" class="text-sm text-gray-600">
+                        The billing portal is temporarily unavailable. Your stored subscription details are shown above. Refresh to try again.
+                    </p>
                     {% endif %}
-                    {% endif %}
-
-                    {% if can_undo_cancel %}
-                    <div class="ml-auto flex flex-col items-end gap-1">
-                        <form hx-post="/billing/cancel/undo" hx-push-url="false" hx-swap="none">
-                            <button type="submit"
-                                class="px-4 py-2 rounded-lg bg-yellow-50 text-yellow-700 border border-yellow-200 text-sm font-semibold hover:bg-yellow-100 transition">
-                                Undo Cancellation
-                            </button>
-                        </form>
+                    <p class="text-sm text-gray-500">
+                        Details reflect the latest saved Paddle updates. Checkout and provider changes may take a moment to sync. Usage metering is not
+                        available on this page.
+                    </p>
+                    <a href="/account" class="text-sm underline">Refresh account details</a>
+                </section>
+                {% if can_buy %}
+                <section aria-labelledby="plans-heading" class="nw-account-card nw-account-plans">
+                    <h2 id="plans-heading">Choose a subscription</h2>
+                    <p class="text-sm text-gray-600">
+                        Review the current price, billing interval, taxes, and terms in Paddle checkout before confirming payment.
+                    </p>
+                    <div class="nw-account-actions">
+                        {% for plan in ['solo', 'studio'] %}
+                        <button
+                            type="button"
+                            data-buy-plan="{{ plan }}"
+                            class="border rounded-lg px-4 py-2"
+                            {%
+                            if
+                            not
+                            checkout_configured
+                            %}disabled{%
+                            endif
+                            %}
+                        >
+                            Buy {{ plan|capitalize }}
+                        </button>
+                        {% endfor %}
                     </div>
-                    {% else %}
-                    <a href="{{ portal_links.cancel_url }}" target="_blank"
-                        class="px-4 py-2 rounded-lg bg-red-50 text-red-600 border border-red-200 text-sm font-semibold hover:bg-red-100 transition ml-auto">
-                        Cancel subscription
-                    </a>
+                    {% if not checkout_configured %}
+                    <p role="status">Checkout is not configured. Please contact support.</p>
                     {% endif %}
-                </div>
+                </section>
                 {% endif %}
-            </div>
-            {% endif %}
-
-            <!-- Plan cards (monthly only) -->
-            {% set needs_purchase = subscription_status in ['none', 'trial', 'canceled'] %}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-                <!-- SOLO -->
-                <div id="card-solo"
-                    class="relative bg-white rounded-2xl border {{ 'border-brand ring-1 ring-brand' if (current_plan == 'solo' and not needs_purchase) else 'border-gray-200' }} shadow-sm overflow-hidden flex flex-col justify-between">
-                    {% if current_plan == 'solo' and not needs_purchase %}
-                    <div
-                        class="absolute top-5 right-5 bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-                        Current plan
-                    </div>
-                    {% endif %}
-                    <div>
-                        <div class="p-8">
-                            <p class="uppercase tracking-widest text-sm font-semibold text-brand">Solo</p>
-                            <div class="mt-3 flex items-end gap-2">
-                                <span class="text-6xl font-extrabold text-gray-900">$10</span>
-                                <span class="text-gray-500 mb-2">/month</span>
-                            </div>
-                            <p class="mt-5 text-sm text-gray-500">Perfect for personal websites, portfolios and
-                                waitlists.</p>
-                        </div>
-                        <div class="border-t border-gray-100"></div>
-                        <ul class="p-8 space-y-4 text-sm text-gray-700">
-                            <li class="flex gap-3">
-                                <span class="text-emerald-500 font-bold">✓</span>
-                                <div>
-                                    <p class="font-medium">1,000 submissions / month</p>
-                                    <p class="text-xs text-gray-500">$1 per extra 100 submissions</p>
-                                </div>
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Email notifications
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Spam filtering</li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>CSV/Sheet export
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>No Formdata branding
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Works with every
-                                framework</li>
-                            <li class="border-t border-gray-100 pt-4 text-gray-400">✕ Google Sheets integration</li>
-                            <li class="text-gray-400">✕ Notion integration</li>
-                            <li class="text-gray-400">✕ File uploads</li>
-                            <li class="text-gray-400">✕ Customer confirmation emails</li>
-                        </ul>
-                    </div>
-                    <div class="px-8 pb-8">
-                        {% if needs_purchase %}
-                        <button onclick="purchasePlan('solo', this)" id="btn-solo"
-                            class="w-full py-3 rounded-xl border-2 border-brand text-brand font-semibold hover:bg-brand-light transition text-sm">
-                            Choose Solo
-                        </button>
-                        {% elif current_plan == 'solo' %}
-                        <button disabled id="btn-solo"
-                            class="w-full py-3 rounded-xl bg-gray-100 text-gray-400 font-semibold cursor-not-allowed transition text-sm">
-                            ✓ Current plan
-                        </button>
-                        {% else %}
-                        <button onclick="changePlan('solo', this)" id="btn-solo"
-                            {{ 'disabled title="Update your payment method to change plans"' | safe if
-                            subscription_status in ['paused', 'past_due' ] }}
-                            class="w-full py-3 rounded-xl border-2 border-gray-300 text-gray-600 font-semibold hover:bg-gray-50 transition text-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent">
-                            Downgrade to Solo
-                        </button>
-                        {% endif %}
-                    </div>
-                </div>
-
-                <!-- STUDIO -->
-                <div id="card-studio"
-                    class="relative bg-white rounded-2xl border {{ 'border-brand ring-1 ring-brand' if (current_plan == 'studio' and not needs_purchase) else 'border-gray-200' }} shadow-sm overflow-hidden flex flex-col justify-between">
-                    {% if current_plan == 'studio' and not needs_purchase %}
-                    <div
-                        class="absolute top-5 right-5 bg-emerald-100 text-emerald-700 text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-                        Current plan
-                    </div>
-                    {% else %}
-                    <div
-                        class="absolute top-5 right-5 bg-brand text-white text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-                        Most popular
-                    </div>
-                    {% endif %}
-                    <div>
-                        <div class="p-8">
-                            <p class="uppercase tracking-widest text-sm font-semibold text-brand">Studio</p>
-                            <div class="mt-3 flex items-end gap-2">
-                                <span class="text-6xl font-extrabold text-gray-900">$20</span>
-                                <span class="text-gray-500 mb-2">/month</span>
-                            </div>
-                            <p class="mt-5 text-sm text-gray-500">Everything in Solo plus attachments and integrations.
-                            </p>
-                        </div>
-                        <div class="border-t border-gray-100"></div>
-                        <ul class="p-8 space-y-4 text-sm text-gray-700">
-                            <li class="flex gap-3">
-                                <span class="text-emerald-500 font-bold">✓</span>
-                                <div>
-                                    <p class="font-medium">2,000 submissions / month</p>
-                                    <p class="text-xs text-gray-500">$1 per extra 200 submissions</p>
-                                </div>
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Email notifications
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Spam filtering</li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>CSV/Sheet export
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>No Formdata branding
-                            </li>
-                            <li class="flex gap-3"><span class="text-emerald-500 font-bold">✓</span>Works with every
-                                framework</li>
-                            <li class="border-t border-gray-100 pt-4"><span
-                                    class="text-emerald-500 font-bold">✓</span>Google Sheets integration</li>
-                            <li><span class="text-emerald-500 font-bold">✓</span>Notion integration</li>
-                            <li>
-                                <span class="text-emerald-500 font-bold">✓</span>
-                                <span class="font-medium">File uploads</span>
-                                <span class="block pl-5 text-xs text-gray-500">2GB included • $1/GB/month extra</span>
-                            </li>
-                            <li><span class="text-emerald-500 font-bold">✓</span>Customer confirmation emails</li>
-                        </ul>
-                    </div>
-                    <div class="px-8 pb-8">
-                        {% if needs_purchase %}
-                        <button onclick="purchasePlan('studio', this)" id="btn-studio"
-                            class="w-full py-3 rounded-xl bg-brand text-white font-semibold hover:bg-brand-dark transition text-sm shadow-md">
-                            Choose Studio
-                        </button>
-                        {% elif current_plan == 'studio' %}
-                        <button disabled id="btn-studio"
-                            class="w-full py-3 rounded-xl bg-gray-100 text-gray-400 font-semibold cursor-not-allowed transition text-sm">
-                            ✓ Current plan
-                        </button>
-                        {% else %}
-                        <button onclick="changePlan('studio', this)" id="btn-studio"
-                            {{ 'disabled title="Resume your subscription to change plans"' | safe if
-                            subscription_status=='paused' }}
-                            class="w-full py-3 rounded-xl bg-brand text-white font-semibold hover:bg-brand-dark transition text-sm shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
-                            Upgrade to Studio
-                        </button>
-                        {% endif %}
-                    </div>
-                </div>
-
+                <p id="billing-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" class="text-sm"></p>
+                <noscript><p>Enable JavaScript to manage your subscription. Your account details remain available above.</p></noscript>
             </div>
         </div>
-
-        <!--
-          Config for the billing script below. Rendered as JSON (not interpolated directly into
-          JS strings) so server values can never break out of a string literal — the classic
-          Jinja-in-a-<script> XSS footgun.
-        -->
-        {% set billing_config = {
-        'userId': (user.id | string | default("")),
-        'userEmail':user.email,
-        'subId': sub_id | default(""),
-        'currentPlan': current_plan,
-        'subscriptionStatus': subscription_status,
-        'paddleClientToken': paddle_client_token | default(""),
-        'paddleEnvironment': paddle_environment | default('sandbox'),
-        'solo_price':paddle_solo_price,
-        'studio_price':paddle_studio_price
-        } %}
-        <script type="application/json" id="billing-config">{{ billing_config | tojson | safe  }}</script>
-
     </div>
 </div>
-
-{% endblock %}
-
-
-{% block script %}
-<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
-
-<script>
-    "use strict";
-
-    const CONFIG = JSON.parse(document.getElementById("billing-config").textContent);
-
-    // Monthly-only price catalog. Order is used to tell an upgrade from a downgrade.
-    const PLANS = {
-        solo: { label: "Solo", priceId: CONFIG.solo_price, order: 1 },
-        studio: { label: "Studio", priceId: CONFIG.studio_price, order: 2 },
-    };
-
-    // ---------------------------------------------------------------------
-    // Paddle setup — initialized once on load, reused by every action below.
-    // ---------------------------------------------------------------------
-    function initializePaddle() {
-        if (!window.Paddle) {
-            showToast("Billing is temporarily unavailable. Please refresh the page.");
-            return;
-        }
-        // Paddle.Environment.set(CONFIG.paddleEnvironment); // Disable krna krna hai when pushing to main
-        Paddle.Initialize({
-            token: CONFIG.paddleClientToken,
-            checkout: {
-                settings: { displayMode: "overlay" },
-            },
-            eventCallback: function (event) {
-                if (!event.name) return;
-                if (event.name === "checkout.completed") {
-                    showToast("Payment successful! Updating your account...");
-                    setTimeout(() => window.location.reload(), 2000);
-                } else if (event.name === "checkout.closed") {
-                    showToast("Checkout closed.");
-                } else if (event.name === "checkout.payment.failed") {
-                    showToast("Payment failed. Please check your payment details.");
-                }
-            },
-        });
-    }
-
-    // ---------------------------------------------------------------------
-    // Purchase — no existing subscription yet. Opens Paddle's checkout overlay.
-    // ---------------------------------------------------------------------
-    function purchasePlan(plan, triggerButton) {
-        if (!window.Paddle) {
-            showToast("Billing is temporarily unavailable. Please refresh the page.");
-            return;
-        }
-        Paddle.Checkout.open({
-            customer: {
-                email: CONFIG.userEmail, // Replace with your config's email property
-            },
-            items: [{ priceId: PLANS[plan].priceId, quantity: 1 }],
-            customData: { user_id: CONFIG.userId, plan: plan },
-            settings: {
-                displayMode: "overlay",
-                successUrl: window.location.href,
-                allowLogout: false,
-            },
-        });
-    }
-
-    // ---------------------------------------------------------------------
-    // Upgrade / downgrade — an existing subscription changes its items.
-    // Paddle recommends doing this as a server-side PATCH to the subscription
-    // (with proration), not a new checkout — so this calls our own backend.
-    // ---------------------------------------------------------------------
-    async function changePlan(newPlan, triggerButton) {
-        setButtonLoading(triggerButton, "Checking price…");
-        try {
-            const res = await fetch("/billing/change-plan/preview", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ plan: newPlan }),
-            });
-            if (!res.ok) throw new Error("Preview request failed");
-            const preview = await res.json();
-            resetButton(triggerButton);
-
-            const isDowngrade = PLANS[newPlan].order < PLANS[CONFIG.currentPlan].order;
-            const actionVerb = isDowngrade ? "Downgrade" : "Upgrade";
-            const amountLine = preview.action === "credit"
-                ? `You'll be credited ${preview.amount_display} toward your next invoice.`
-                : `You'll be charged ${preview.amount_display} now for the rest of this billing period.`;
-
-            openConfirmationDialog({
-                title: `${actionVerb} to ${PLANS[newPlan].label}?`,
-                description: amountLine,
-                confirmLabel: actionVerb,
-                confirmTone: "neutral",
-                onConfirm: () => submitPlanChange(newPlan, triggerButton),
-            });
-        } catch (err) {
-            console.error("Plan change preview error:", err);
-            showToast("Couldn't calculate the price change. Please try again.", "error");
-            resetButton(triggerButton);
-        }
-    }
-
-    async function submitPlanChange(newPlan, triggerButton) {
-        setButtonLoading(triggerButton, "Updating…");
-        try {
-            const res = await fetch("/billing/change-plan", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ plan: newPlan }),
-            });
-            if (!res.ok) throw new Error("Request failed");
-            showToast(`Plan updated to ${PLANS[newPlan].label}.`);
-            setTimeout(() => window.location.reload(), 1200);
-        } catch (err) {
-            console.error("Plan change error:", err);
-            showToast("Couldn't update your plan. Please try again.", "error");
-            resetButton(triggerButton);
-        }
-    }
-    // ---------------------------------------------------------------------
-    // Pause — not available through Paddle's client SDK or customer portal,
-    // so this always goes through our own backend.
-    // ---------------------------------------------------------------------
-    function pauseSubscription(triggerButton) {
-        openConfirmationDialog({
-            title: "Pause your subscription?",
-            description: "You won't be billed while paused, but your forms will stop accepting new submissions until you resume.",
-            confirmLabel: "Pause subscription",
-            confirmTone: "caution",
-            onConfirm: () => submitPause(triggerButton),
-        });
-    }
-
-    async function submitPause(triggerButton) {
-        setButtonLoading(triggerButton, "Pausing…");
-        try {
-            const res = await fetch("/billing/pause", { method: "POST" });
-            if (!res.ok) throw new Error("Request failed");
-            showToast("Subscription paused.");
-            setTimeout(() => window.location.reload(), 1200);
-        } catch (err) {
-            console.error("Pause error:", err);
-            showToast("Couldn't pause your subscription. Please try again.");
-            resetButton(triggerButton);
-        }
-    }
-
-    // ---------------------------------------------------------------------
-    // Resume — low-risk/expected action, no confirmation needed.
-    // ---------------------------------------------------------------------
-    async function resumeSubscription(triggerButton) {
-        setButtonLoading(triggerButton, "Resuming…");
-        try {
-            const res = await fetch("/billing/resume", { method: "POST" });
-            if (!res.ok) throw new Error("Request failed");
-            showToast("Subscription resumed.");
-            setTimeout(() => window.location.reload(), 1200);
-        } catch (err) {
-            console.error("Resume error:", err);
-            showToast("Couldn't resume your subscription. Please try again.");
-            resetButton(triggerButton);
-        }
-    }
-
-
-    // ---------------------------------------------------------------------
-    // Small reusable helpers: button loading state.
-    // ---------------------------------------------------------------------
-
-    function setButtonLoading(button, loadingText) {
-        if (!button) return;
-        button.dataset.originalText = button.textContent;
-        button.textContent = loadingText;
-        button.disabled = true;
-        button.classList.add("opacity-60", "cursor-not-allowed");
-    }
-
-    function resetButton(button) {
-        if (!button) return;
-        button.textContent = button.dataset.originalText || button.textContent;
-        button.disabled = false;
-        button.classList.remove("opacity-60", "cursor-not-allowed");
-    }
-
-    // base.html's toast is an Alpine component (#toast) that listens for a
-    // `show-toast` event on window and reads $event.detail.value — it isn't
-    // a plain div we can toggle classes on, so we dispatch instead.
-    function showToast(msg, type = "success") {
-        window.dispatchEvent(new CustomEvent("show-toast", { detail: { value: msg, type } }));
-    }
-
-    document.addEventListener("DOMContentLoaded", () => {
-        initializePaddle();
-    });
+{% set billing_config = {'csrfToken': csrf_token, 'paddleClientToken': paddle_client_token, 'paddleEnvironment': paddle_environment, 'checkoutEnabled': can_buy
+and checkout_configured, 'subscriptionStatus': subscription_status} %}
+<script type="application/json" id="billing-config">
+    {{ billing_config|tojson }}
 </script>
+{% endblock %} {% block script %} {% if can_buy and checkout_configured %}
+<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+{% endif %}
+<script defer src="{{ url_for('static', path='/js/account-billing.js') }}"></script>
+<script defer src="{{ url_for('static', path='/js/account-layout.js') }}"></script>
 {% endblock %}

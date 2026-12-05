@@ -1,7 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" version="1.0" width="200.000000pt" height="200.000000pt" viewBox="0 0 200.000000 200.000000" preserveAspectRatio="xMidYMid meet" transform="matrix(1, 0, 0, 1, 0, 0)">
-
-<g transform="translate(0.000000,200.000000) scale(0.100000,-0.100000)" fill="#2563eb" stroke="none">
-<path d="M514 1616 c-94 -30 -177 -116 -203 -211 -7 -26 -11 -196 -11 -482 l0 -443 115 0 115 0 0 239 0 239 173 4 c224 4 229 7 288 165 16 43 29 79 29 81 0 1 -110 2 -245 2 l-245 0 0 66 c0 59 3 68 29 95 l29 29 220 0 219 0 10 33 c6 17 25 69 42 115 l30 82 -277 -1 c-196 0 -289 -4 -318 -13z" fill="#2563eb"/>
-<path d="M1124 1517 l-42 -112 127 -6 c144 -6 177 -17 244 -78 166 -154 129 -479 -67 -584 -39 -21 -57 -22 -336 -27 l-295 -5 -3 -112 -3 -113 300 0 c271 0 305 2 364 20 127 39 233 130 301 259 47 91 66 174 66 301 0 216 -82 389 -230 488 -87 59 -170 82 -289 82 l-96 0 -41 -113z" fill="#2563eb"/>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500" role="img" aria-labelledby="title desc">
+  <title id="title">YTNotes icon</title>
+  <desc id="desc">A white document layout symbol on a rusty orange rounded square.</desc>
+  <rect width="500" height="500" fill="#ffffff"/>
+  <rect x="0" y="0" width="500" height="500" rx="24" fill="#B7410E"/>
+  <g fill="#ffffff">
+    <rect x="44" y="131" width="229" height="14"/>
+    <rect x="44" y="197" width="229" height="14"/>
+    <rect x="326" y="122" width="134" height="133" rx="12"/>
+    <rect x="40" y="286" width="420" height="14"/>
+    <rect x="40" y="353" width="420" height="14"/>
+    <rect x="40" y="420" width="420" height="14"/>
+  </g>
 </svg>

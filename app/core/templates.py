@@ -23,15 +23,12 @@ def strftime_filter(value, fmt="%B %d, %Y"):
 
 temp = Jinja2Templates(directory="app/templates")
 temp.env.globals["studio_price_id"] = settings.PADDLE_PRICE_ID_STUDIO
-temp.env.filters["tojson"] = json.dumps
+
+temp.env.filters["from_json"] = json.loads
 temp.env.filters["strftime"] = strftime_filter
 
-# Plain json.dumps works for the settings template we built (booleans, plain strings, lists of strings). If you ever pass something Jinja2/Starlette-specific through tojson (e.g. a datetime, UUID, or SQLAlchemy model instance) it'll throw a TypeError since json.dumps doesn't know how to serialize those. If that comes up later, swap in a small wrapper with a default= fallback:
-# python
-# def _tojson(value: Any) -> str:
-#     return json.dumps(value, default=str)
-
-# temp.env.filters["tojson"] = _tojson
+# Keep Jinja's built-in HTML-safe tojson filter: raw json.dumps can close a
+# script element when a note title or source contains an attacker-controlled tag.
 
 
 def render_template(

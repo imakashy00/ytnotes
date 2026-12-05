@@ -1,6 +1,14 @@
 # YTNotes - AI-Powered YouTube Note Generator
 
-Generate AI-powered notes from YouTube videos with automatic transcription, summarization, and organization.
+Create study notes from YouTube videos, PDFs, or a blank page, with a Quill editor and source-grounded AI assistance.
+
+## Notes workspace setup
+
+See [NOTES_WORKSPACE.md](NOTES_WORKSPACE.md) for the implemented workspace, environment configuration, safe database upgrade, background jobs, asset lifecycle, and verification results. Track implementation and outstanding live-service checks in [plan.md](plan.md).
+
+**Migration warning:** Do not run the old initial Alembic chain blindly: it contains destructive legacy operations. Start with `uv run python -m app.core.notes_schema --check` and follow the reviewed reconciliation instructions. Existing sessions must sign in again after the JWT secret-handling security fix.
+
+The Docker/legacy sections below describe the prior scaffold; prefer the notes workspace guide for the current local setup.
 
 ## Overview
 
@@ -146,30 +154,29 @@ pytest
 
 If you'd like, I can commit this README update and also add a `Makefile` with shortcuts for the commands above.
 
-
 my_project/
 ├── app/
-│   ├── api/             # Presentation Layer: FastAPI routers
-│   ├── core/            # Config, security, global dependencies
-│   ├── database/        # DB engine, session setup, migrations
-│   ├── domain/          # Business Layer: Services, domain exceptions
-│   ├── repositories/    # Data Access Layer: CRUD & queries
-│   ├── models/          # SQLAlchemy schemas (DB representation)
-│   ├── schemas/         # Pydantic schemas (Data validation)
-│   └── templates/       # HTML fragments/layouts (HTMX)
-├── tests/               # Pytest suites (unit, integration, e2e)
-└── main.py              # Application entry point
-
+│ ├── api/ # Presentation Layer: FastAPI routers
+│ ├── core/ # Config, security, global dependencies
+│ ├── database/ # DB engine, session setup, migrations
+│ ├── domain/ # Business Layer: Services, domain exceptions
+│ ├── repositories/ # Data Access Layer: CRUD & queries
+│ ├── models/ # SQLAlchemy schemas (DB representation)
+│ ├── schemas/ # Pydantic schemas (Data validation)
+│ └── templates/ # HTML fragments/layouts (HTMX)
+├── tests/ # Pytest suites (unit, integration, e2e)
+└── main.py # Application entry point
 
 ### Little more professional
+
 my_project/
 ├── app/
-│   ├── api/             # 1. Presentation Layer (Routers)
-│   ├── core/            # 2. Cross-cutting concerns (Exceptions, Config)
-│   ├── database/        # 3. DB session management
-│   ├── domain/          # 4. Business Logic (Services)
-│   ├── models/          # 5. Database Tables (SQLAlchemy)
-│   ├── repositories/    # 6. Data Access Layer (SQL Queries)
-│   └── schemas/         # 7. Data Validation (Pydantic)
-├── templates/           # HTML templates (HTMX partials)
-└── main.py              # App entry point
+│ ├── api/ # 1. Presentation Layer (Routers)
+│ ├── core/ # 2. Cross-cutting concerns (Exceptions, Config)
+│ ├── database/ # 3. DB session management
+│ ├── domain/ # 4. Business Logic (Services)
+│ ├── models/ # 5. Database Tables (SQLAlchemy)
+│ ├── repositories/ # 6. Data Access Layer (SQL Queries)
+│ └── schemas/ # 7. Data Validation (Pydantic)
+├── templates/ # HTML templates (HTMX partials)
+└── main.py # App entry point

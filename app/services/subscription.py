@@ -3,9 +3,11 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import httpx
 from fastapi import HTTPException
 from fastapi import status as FastApiStatus
 from loguru import logger as log
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,10 +17,56 @@ from app.models.user import Subscription, User
 from app.schemas.user import SubscriptionStatus
 from app.services.bill_calculation import bill_overage, calculate_overage
 
-headers = {
-    "Authorization": f"Bearer {settings.PADDLE_API_KEY!s}",
-    "Accept": "application/json",
-}
+
+def secret_value(value: str | SecretStr) -> str:
+    return value.get_secret_value() if isinstance(value, SecretStr) else value
+
+
+def plan_price_ids() -> dict[str, str]:
+    return {
+        "solo": settings.PADDLE_PRICE_ID_SOLO,
+        "studio": settings.PADDLE_PRICE_ID_STUDIO,
+    }
+
+
+def plan_from_price_id(price_id: str | None) -> str:
+    return next(
+        (
+            plan
+            for plan, configured in plan_price_ids().items()
+            if price_id and configured == price_id
+        ),
+        "unknown",
+    )
+
+
+async def paddle_request(method: str, path: str, payload: dict | None = None) -> dict:
+    """Bounded provider requests; never expose credentials or provider bodies to clients."""
+    key = secret_value(settings.PADDLE_API_KEY)
+    if not key or key.endswith("_default"):
+        raise HTTPException(503, "Billing is not configured. Please contact support.")
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.request(
+                method,
+                f"{settings.PADDLE_BASE_URL.rstrip('/')}{path}",
+                headers={
+                    "Authorization": f"Bearer {key}",
+                    "Accept": "application/json",
+                },
+                json=payload,
+            )
+            response.raise_for_status()
+            data = response.json()["data"]
+            if not isinstance(data, dict):
+                raise ValueError("Invalid provider data")
+            return data
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        log.warning("Paddle request failed ({})", type(exc).__name__)
+        raise HTTPException(
+            502,
+            "Billing provider unavailable or request declined. Refresh your account before retrying.",
+        ) from exc
 
 
 class SubscriptionNotFoundError(Exception):
@@ -123,7 +171,11 @@ class SubscriptionWebhook:
             plan_interval=billing_cycle.get("interval"),
             current_period_start=cls._parse_datetime(billing_period.get("starts_at")),
             current_period_end=cls._parse_datetime(billing_period.get("ends_at")),
-            cancel_at=cls._parse_datetime(scheduled_change.get("effective_at")),
+            cancel_at=(
+                cls._parse_datetime(scheduled_change.get("effective_at"))
+                if scheduled_change.get("action") == "cancel"
+                else None
+            ),
             canceled_at=cls._parse_datetime(payload.get("canceled_at")),
             scheduled_change_present=scheduled_change_present,
         )
@@ -142,7 +194,7 @@ def map_status(status: str | None) -> SubscriptionStatus:
 
 async def get_user_by_id(user_id: str, db: AsyncSession):
     try:
-        query_result = await db.execute(select(User).where(User.id == user_id))
+        query_result = await db.execute(select(User).where(User.id == UUID(user_id)))
         return query_result.scalar_one_or_none()
     except Exception as e:
         log.error(f"Error finding user by user_id {user_id}: {e} ")
@@ -193,6 +245,18 @@ async def resolve_subscription_context(
     if subscription is None:
         subscription = await get_subscription_by_user_id(user.id, db)
 
+    if subscription is not None:
+        if subscription.user_id != user.id:
+            raise InvalidWebhookPayloadError("Subscription ownership mismatch")
+        if (
+            subscription.subscription_id
+            and subscription.subscription_id != data.subscription_id
+            and subscription.status != SubscriptionStatus.CANCELED.value
+        ):
+            raise InvalidWebhookPayloadError(
+                "A different subscription is already linked"
+            )
+
     return SubscriptionContext(
         user=user,
         subscription=subscription,
@@ -231,6 +295,12 @@ def update_subscription(
     ctx: SubscriptionContext,
     data: SubscriptionWebhook,
 ) -> Subscription:
+    if data.subscription_id and data.subscription_id != subscription.subscription_id:
+        # A repurchase replaces a canceled subscription, not its old billing dates.
+        subscription.current_period_start = None
+        subscription.current_period_end = None
+        subscription.cancel_at = None
+        subscription.canceled_at = None
     subscription.subscription_id = data.subscription_id or subscription.subscription_id
     subscription.paddle_customer_id = (
         data.customer_id or subscription.paddle_customer_id
@@ -276,7 +346,8 @@ async def save(
     obj,
 ):
     try:
-        await db.commit()
+        # The webhook route commits the update and deduplication guard together.
+        await db.flush()
         await db.refresh(obj)
     except Exception as e:
         await db.rollback()
@@ -330,6 +401,7 @@ async def handle_subscription_sync(payload: dict, db: AsyncSession):
 
     except Exception as e:
         log.exception(f"Unhandled error in handle_subscription_created: {e}")
+        raise
 
 
 # =========================== Subscription Cancelled ============================== #
@@ -364,6 +436,7 @@ async def handle_subscription_canceled(
 
     except Exception as e:
         log.exception(f"Unhandled error in handle_subscription_canceled: {e}")
+        raise
 
 
 # =========================== Payment Failed ============================== #
@@ -405,6 +478,7 @@ async def handle_payment_failed(
 
     except Exception as e:
         log.exception(f"Unhandled error in handle_payment_failed: {e}")
+        raise
 
 
 # =========================================================

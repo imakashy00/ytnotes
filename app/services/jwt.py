@@ -34,5 +34,7 @@ def create_token(
         "nbf": int(_now().timestamp()),
         "exp": _exp(ttl),
     }
-    token = jwt.encode(payload, str(settings.JWT_SECRET), algorithm=settings.JWT_ALGO)
+    token = jwt.encode(
+        payload, settings.JWT_SECRET.get_secret_value(), algorithm=settings.JWT_ALGO
+    )
     return token, jti, payload["exp"]
